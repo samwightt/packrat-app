@@ -113,8 +113,8 @@ PostgreSQL integration suite as queue volume grows.
 
 - **checks:** installs the locked toolchain with `setup-vp`, runs Vite+ checks, Svelte checks,
   Vitest, and the production build.
-- **e2e:** starts PostgreSQL 18, applies migrations, installs Chromium, builds, and runs
-  Playwright auth and routing tests.
+- **e2e:** starts the runner's preinstalled PostgreSQL 18, creates the test role and database,
+  applies migrations, installs Chromium, builds, and runs Playwright auth and routing tests.
 
 ## Environment
 

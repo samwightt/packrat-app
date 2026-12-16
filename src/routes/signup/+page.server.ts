@@ -1,36 +1,36 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
+import * as v from 'valibot';
 import { auth } from '#lib/server/auth.ts';
+import { signUpSchema } from '#lib/validation/auth.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-const text = (value: FormDataEntryValue | null) => (typeof value === 'string' ? value.trim() : '');
+const text = (value: FormDataEntryValue | null) => (typeof value === 'string' ? value : '');
+const trimmed = (value: FormDataEntryValue | null) => text(value).trim();
 
 export const load: PageServerLoad = ({ locals }) => {
-	if (locals.user) redirect(303, '/app');
+	if (locals.user) redirect(303, '/');
 	return {};
 };
 
 export const actions: Actions = {
 	default: async ({ request }) => {
 		const form = await request.formData();
-		const name = text(form.get('name'));
-		const email = text(form.get('email')).toLowerCase();
+		const name = trimmed(form.get('name'));
+		const email = trimmed(form.get('email')).toLowerCase();
 		const password = text(form.get('password'));
 
-		if (!name) return fail(400, { message: 'Tell us what to call you.', name, email });
-		if (!email.includes('@')) {
-			return fail(400, { message: 'Enter a valid email address.', name, email });
-		}
-		if (password.length < 8) {
+		const parsed = v.safeParse(signUpSchema, { name, email, password });
+		if (!parsed.success) {
 			return fail(400, {
-				message: 'Use at least 8 characters for your password.',
+				message: parsed.issues[0]?.message ?? 'Check your details.',
 				name,
 				email
 			});
 		}
 
 		try {
-			await auth.api.signUpEmail({ body: { name, email, password } });
+			await auth.api.signUpEmail({ body: parsed.output });
 		} catch (error) {
 			if (error instanceof APIError) {
 				return fail(400, {
@@ -42,6 +42,6 @@ export const actions: Actions = {
 			throw error;
 		}
 
-		redirect(303, '/app');
+		redirect(303, '/');
 	}
 };

@@ -37,7 +37,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CI: true
-      DATABASE_URL: postgres://packrat:packrat@127.0.0.1:5432/packrat
       ORIGIN: http://127.0.0.1:4174
       BETTER_AUTH_SECRET: ci-only-secret-that-is-at-least-32-characters
       RUSTFS_ENDPOINT: http://127.0.0.1:9000
@@ -50,12 +49,6 @@ jobs:
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28
         with:
           cache: true
-      - name: Start runner PostgreSQL
-        run: |
-          sudo systemctl start postgresql.service
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE packrat LOGIN PASSWORD 'packrat';"
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE packrat OWNER packrat;"
-      - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v5

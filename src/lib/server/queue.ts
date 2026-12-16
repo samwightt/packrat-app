@@ -1,21 +1,26 @@
 import type { PGlite } from '@electric-sql/pglite';
-import { PgBoss, fromPglite } from 'pg-boss';
+import type { PgBoss, SendOptions, WorkOptions } from 'pg-boss';
 
-export const QUEUE_NAMES = {
+export const JOB_NAMES = {
 	systemCheck: 'system.check'
 } as const;
 
-export type JobPayloads = {
-	[QUEUE_NAMES.systemCheck]: {
-		requestedAt: string;
+export interface JobDefinitions {
+	[JOB_NAMES.systemCheck]: {
+		data: { requestedAt: string };
+		output: { requestedAt: string; checkedAt: string };
 	};
-};
+}
+
+export type JobName = keyof JobDefinitions;
 
 type QueueConnection =
 	| { connectionString: string; schema?: string }
 	| { pglite: PGlite; schema?: string };
 
-export function createQueue(connection: QueueConnection): PgBoss {
+export async function createQueue(connection: QueueConnection): Promise<PgBoss> {
+	const { PgBoss, fromPglite } = await import('pg-boss');
+
 	if ('pglite' in connection) {
 		return new PgBoss({
 			backend: 'pglite',
@@ -31,9 +36,9 @@ export function createQueue(connection: QueueConnection): PgBoss {
 }
 
 export async function startQueue(connection: QueueConnection): Promise<PgBoss> {
-	const boss = createQueue(connection);
+	const boss = await createQueue(connection);
 	await boss.start();
-	await boss.createQueue(QUEUE_NAMES.systemCheck, {
+	await boss.createQueue(JOB_NAMES.systemCheck, {
 		retryLimit: 3,
 		retryDelay: 5,
 		retryBackoff: true
@@ -41,26 +46,44 @@ export async function startQueue(connection: QueueConnection): Promise<PgBoss> {
 	return boss;
 }
 
-export async function enqueueSystemCheck(
+export async function sendJob<K extends JobName>(
 	boss: PgBoss,
-	requestedAt = new Date().toISOString()
+	name: K,
+	data: JobDefinitions[K]['data'],
+	options?: SendOptions
 ): Promise<string> {
-	const id = await boss.send(
-		QUEUE_NAMES.systemCheck,
-		{ requestedAt } satisfies JobPayloads[typeof QUEUE_NAMES.systemCheck],
-		{ singletonKey: 'system-check' }
-	);
-
-	if (!id) throw new Error('Queue rejected the system check job');
+	const id = await boss.send(name, data, options);
+	if (!id) throw new Error(`Queue rejected the ${name} job`);
 	return id;
 }
 
+export async function registerWorker<K extends JobName>(
+	boss: PgBoss,
+	name: K,
+	options: WorkOptions,
+	handler: (data: JobDefinitions[K]['data']) => Promise<JobDefinitions[K]['output']>
+): Promise<string> {
+	return boss.work<JobDefinitions[K]['data'], JobDefinitions[K]['output']>(
+		name,
+		options,
+		async ([job]) => handler(job.data)
+	);
+}
+
+export function enqueueSystemCheck(
+	boss: PgBoss,
+	requestedAt = new Date().toISOString()
+): Promise<string> {
+	return sendJob(boss, JOB_NAMES.systemCheck, { requestedAt }, { singletonKey: 'system-check' });
+}
+
 export async function registerWorkers(boss: PgBoss): Promise<void> {
-	await boss.work<JobPayloads[typeof QUEUE_NAMES.systemCheck]>(
-		QUEUE_NAMES.systemCheck,
+	await registerWorker(
+		boss,
+		JOB_NAMES.systemCheck,
 		{ pollingIntervalSeconds: 0.5 },
-		async ([job]) => ({
-			requestedAt: job.data.requestedAt,
+		async ({ requestedAt }) => ({
+			requestedAt,
 			checkedAt: new Date().toISOString()
 		})
 	);

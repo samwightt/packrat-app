@@ -27,6 +27,8 @@ export default defineConfig({
 		{
 			command: 'pnpm start',
 			env: {
+				DATABASE_DRIVER: 'pglite',
+				PGLITE_TEST_MODE: 'true',
 				ORIGIN: baseURL,
 				PORT: String(port)
 			},
@@ -37,6 +39,8 @@ export default defineConfig({
 		{
 			command: 'pnpm start',
 			env: {
+				DATABASE_DRIVER: 'pglite',
+				PGLITE_TEST_MODE: 'true',
 				ORIGIN: publicOrigin,
 				PORT: String(publicPort)
 			},

@@ -1,8 +1,28 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-import { DATABASE_URL } from '$app/env/private';
-import * as schema from './schema';
+import { DATABASE_DRIVER, DATABASE_URL, PGLITE_TEST_MODE } from '$app/env/private';
+import { createDatabase } from './factory';
 
-const client = postgres(DATABASE_URL, { max: 10 });
+const connection =
+	DATABASE_DRIVER === 'pglite'
+		? await createDatabase({ driver: 'pglite' })
+		: await createDatabase({
+				driver: 'postgres',
+				connectionString: requireDatabaseUrl()
+			});
 
-export const db = drizzle(client, { schema });
+function requireDatabaseUrl(): string {
+	if (!DATABASE_URL) {
+		throw new Error('DATABASE_URL is required when DATABASE_DRIVER is postgres');
+	}
+	return DATABASE_URL;
+}
+
+export const db = connection.db;
+
+export async function resetDatabase(): Promise<void> {
+	if (!PGLITE_TEST_MODE || connection.driver !== 'pglite') {
+		throw new Error('Database reset is only available in PGlite test mode');
+	}
+
+	const { resetPgliteDatabase } = await import('./pglite');
+	await resetPgliteDatabase(connection.client);
+}

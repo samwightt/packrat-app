@@ -4,6 +4,9 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
+	ssr: {
+		external: ['@electric-sql/pglite', 'pg-boss']
+	},
 	plugins: [
 		sveltekit({
 			compilerOptions: {

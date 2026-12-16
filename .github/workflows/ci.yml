@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgres://packrat:packrat@127.0.0.1:5432/packrat
+      ORIGIN: http://localhost:5173
+      BETTER_AUTH_SECRET: ci-only-secret-that-is-at-least-32-characters
+      RUSTFS_ENDPOINT: http://127.0.0.1:9000
+      RUSTFS_REGION: us-east-1
+      RUSTFS_ACCESS_KEY_ID: packrat
+      RUSTFS_SECRET_ACCESS_KEY: ci-only-rustfs-secret
+      RUSTFS_BUCKET: packrat
+    steps:
+      - uses: actions/checkout@v6
+      - uses: voidzero-dev/setup-vp@1.23.1
+        with:
+          cache: true
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: packrat
+          POSTGRES_PASSWORD: packrat
+          POSTGRES_DB: packrat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: true
+      DATABASE_URL: postgres://packrat:packrat@127.0.0.1:5432/packrat
+      ORIGIN: http://127.0.0.1:4173
+      BETTER_AUTH_SECRET: ci-only-secret-that-is-at-least-32-characters
+      RUSTFS_ENDPOINT: http://127.0.0.1:9000
+      RUSTFS_REGION: us-east-1
+      RUSTFS_ACCESS_KEY_ID: packrat
+      RUSTFS_SECRET_ACCESS_KEY: ci-only-rustfs-secret
+      RUSTFS_BUCKET: packrat
+    steps:
+      - uses: actions/checkout@v6
+      - uses: voidzero-dev/setup-vp@1.23.1
+        with:
+          cache: true
+      - run: pnpm db:migrate
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

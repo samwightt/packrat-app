@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CI: true
+      DATABASE_DRIVER: pglite
       ORIGIN: http://127.0.0.1:4174
       BETTER_AUTH_SECRET: ci-only-secret-that-is-at-least-32-characters
       RUSTFS_ENDPOINT: http://127.0.0.1:9000

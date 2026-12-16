@@ -1,0 +1,61 @@
+:root {
+	--paper: #f6f1e7;
+	--paper-deep: #ebe2d0;
+	--ink: #1d241f;
+	--ink-soft: #566159;
+	--pine: #2f4a3e;
+	--russet: #d45533;
+	--russet-dark: #b63d1f;
+	--cream: #fffaf0;
+	--line: rgba(29, 36, 31, 0.14);
+	--shadow: 0 24px 70px rgba(67, 48, 25, 0.13);
+	--radius-lg: 28px;
+	--radius-md: 18px;
+	--font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+	--font-body: 'Avenir Next', Avenir, 'Segoe UI', system-ui, sans-serif;
+	font-family: var(--font-body);
+	color: var(--ink);
+	background: var(--paper);
+	font-synthesis: none;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html {
+	min-width: 320px;
+	background: var(--paper);
+}
+
+body {
+	min-height: 100vh;
+	margin: 0;
+	background:
+		radial-gradient(circle at 8% 4%, rgba(212, 85, 51, 0.1), transparent 26rem),
+		radial-gradient(circle at 94% 18%, rgba(47, 74, 62, 0.11), transparent 30rem), var(--paper);
+}
+
+a {
+	color: inherit;
+}
+
+button,
+input {
+	font: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+	outline: 3px solid rgba(212, 85, 51, 0.45);
+	outline-offset: 3px;
+}
+
+::selection {
+	background: rgba(212, 85, 51, 0.22);
+}

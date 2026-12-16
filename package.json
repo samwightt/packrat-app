@@ -1,0 +1,56 @@
+{
+	"name": "packrat-app",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vp dev",
+		"build": "vp build",
+		"preview": "vp preview",
+		"start": "node --env-file-if-exists=.env build",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "pnpm check:code && pnpm check:svelte",
+		"check:code": "svelte-kit sync && vp check",
+		"check:svelte": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte-check.json",
+		"check:svelte:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.svelte-check.json --watch",
+		"test": "vp test",
+		"test:watch": "vp test watch",
+		"test:e2e": "pnpm build && playwright test",
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "drizzle-kit migrate",
+		"db:studio": "drizzle-kit studio",
+		"auth:schema": "auth generate --config src/lib/server/auth.ts --output src/lib/server/db/auth.schema.ts --yes",
+		"worker": "node --env-file-if-exists=.env src/worker.ts"
+	},
+	"dependencies": {
+		"@aws-sdk/client-s3": "^3.1191.0",
+		"@aws-sdk/s3-request-presigner": "^3.1191.0",
+		"pg-boss": "12.42.1",
+		"valibot": "^1.6.0"
+	},
+	"devDependencies": {
+		"@electric-sql/pglite": "^0.6.3",
+		"@playwright/test": "^1.65.1",
+		"@sveltejs/adapter-node": "^6.0.2",
+		"@sveltejs/kit": "^3.2.0",
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@testing-library/svelte": "5.4.2",
+		"@types/node": "^24.11.0",
+		"auth": "^1.7.30",
+		"better-auth": "^1.7.30",
+		"drizzle-kit": "^0.31.11",
+		"drizzle-orm": "^0.45.4",
+		"fishery": "^2.4.0",
+		"jsdom": "31.3.0",
+		"playwright": "^1.65.1",
+		"postgres": "^4.1.1",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.8",
+		"typescript": "^6.0.3",
+		"vite-plus": "1.11.0"
+	},
+	"packageManager": "pnpm@12.27.0"
+}

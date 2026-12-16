@@ -38,7 +38,7 @@ jobs:
     env:
       CI: true
       DATABASE_URL: postgres://packrat:packrat@127.0.0.1:5432/packrat
-      ORIGIN: http://127.0.0.1:4173
+      ORIGIN: http://127.0.0.1:4174
       BETTER_AUTH_SECRET: ci-only-secret-that-is-at-least-32-characters
       RUSTFS_ENDPOINT: http://127.0.0.1:9000
       RUSTFS_REGION: us-east-1
@@ -57,7 +57,6 @@ jobs:
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE packrat OWNER packrat;"
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}

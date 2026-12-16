@@ -54,8 +54,9 @@ The first account can be created at `/signup`. The scaffold routes are:
 | `vp run check:svelte` | Run `svelte-check` for `.svelte` templates, types, CSS, and accessibility |
 | `vp test`             | Run Vitest projects for client and server tests                           |
 | `vp test watch`       | Run Vitest in watch mode                                                  |
-| `vp run test:e2e`     | Build, preview, and run Playwright browser tests                          |
+| `vp run test:e2e`     | Build and run Playwright tests against the Node server                    |
 | `vp build`            | Build the Node server with the SvelteKit adapter                          |
+| `vp run start`        | Run the built Node server on `PORT`, loading `.env` when present          |
 | `vp run db:generate`  | Generate Drizzle migrations after a schema change                         |
 | `vp run db:migrate`   | Apply Drizzle migrations to PostgreSQL                                    |
 | `vp run auth:schema`  | Regenerate the Better Auth Drizzle schema                                 |
@@ -68,6 +69,23 @@ because the Svelte option is enabled in `vite.config.ts`.
 The Svelte checker uses `tsconfig.svelte-check.json`, which scopes it to `src`. Without that
 scope, the current `svelte-check` release hits a TypeScript assertion while loading Vite+ config
 types. `vp check` continues to cover the config files.
+
+## Public origin and reverse proxy
+
+Set `ORIGIN` to the exact public URL users visit, including `https://` when a reverse proxy
+terminates TLS and forwards HTTP to the Node server. The adapter-node server uses this origin
+for URL construction and SvelteKit's same-origin POST check, so changing it to `localhost`
+behind a proxy causes valid form submissions to fail with 403.
+
+`vp run start` passes the environment through to the adapter-node server and loads `.env` when it
+exists. Production deployments can set `ORIGIN` in the process environment instead. If you
+prefer deriving the origin from sanitized proxy headers rather than a fixed origin, adapter-node
+also supports `PROTOCOL_HEADER=x-forwarded-proto` and `HOST_HEADER=x-forwarded-host`; only trust
+those headers when the proxy overwrites client-supplied values.
+
+Playwright runs the built Node server with the test origin and includes a case for a form POST
+forwarded to the app as a public HTTPS origin, plus a negative cross-site POST case. Set
+`PUBLIC_ORIGIN` to exercise that case with a specific HTTPS origin, such as a portal URL.
 
 ## Server foundation
 
@@ -114,7 +132,8 @@ PostgreSQL integration suite as queue volume grows.
 - **checks:** installs the locked toolchain with `setup-vp`, runs Vite+ checks, Svelte checks,
   Vitest, and the production build.
 - **e2e:** starts the runner's preinstalled PostgreSQL 18, creates the test role and database,
-  applies migrations, installs Chromium, builds, and runs Playwright auth and routing tests.
+  applies migrations, installs Chromium, builds, and runs Playwright routing, auth, public-origin
+  forwarding, and cross-site POST rejection tests.
 
 ## Environment
 

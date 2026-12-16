@@ -1,7 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 4173;
+// Keep browser-test servers separate from the long-running preview portal.
+const port = 4174;
 const baseURL = `http://127.0.0.1:${port}`;
+const publicPort = 4175;
+const publicServerURL = `http://127.0.0.1:${publicPort}`;
+// Represents an HTTPS reverse proxy forwarding to the Node server over HTTP.
+// Override with the real portal origin to exercise it directly.
+const publicOrigin = process.env.PUBLIC_ORIGIN ?? 'https://packrat.example.test';
 
 export default defineConfig({
 	testDir: './tests/e2e',
@@ -17,12 +23,26 @@ export default defineConfig({
 		screenshot: 'only-on-failure'
 	},
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-	webServer: {
-		command: process.env.CI
-			? `pnpm exec vp preview --host 127.0.0.1 --port ${port}`
-			: `pnpm build && pnpm exec vp preview --host 127.0.0.1 --port ${port}`,
-		url: baseURL,
-		reuseExistingServer: !process.env.CI,
-		timeout: 120_000
-	}
+	webServer: [
+		{
+			command: 'pnpm start',
+			env: {
+				ORIGIN: baseURL,
+				PORT: String(port)
+			},
+			url: baseURL,
+			reuseExistingServer: false,
+			timeout: 120_000
+		},
+		{
+			command: 'pnpm start',
+			env: {
+				ORIGIN: publicOrigin,
+				PORT: String(publicPort)
+			},
+			url: publicServerURL,
+			reuseExistingServer: false,
+			timeout: 120_000
+		}
+	]
 });

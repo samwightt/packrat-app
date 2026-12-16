@@ -10,7 +10,8 @@ export const variables = defineEnvVars({
 		description: 'PostgreSQL connection string used by the app and the queue worker.'
 	},
 	ORIGIN: {
-		description: 'The public app origin, for example `http://localhost:5173`.'
+		description:
+			'The public app origin, for example `https://packrat.example`. Must match the HTTPS URL users visit when deployed behind a reverse proxy.'
 	},
 	BETTER_AUTH_SECRET: {
 		description: 'Secret used to sign sessions. Use at least 32 random characters in production.'

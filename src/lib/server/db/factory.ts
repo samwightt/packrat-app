@@ -1,6 +1,9 @@
+import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
+
+export type Database = PgDatabase<any, typeof schema>;
 
 type PostgresConfig = { driver: 'postgres'; connectionString: string };
 type PgliteConfig = { driver: 'pglite' };

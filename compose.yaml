@@ -1,0 +1,86 @@
+name: packrat
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: packrat
+      POSTGRES_PASSWORD: packrat
+      POSTGRES_DB: packrat
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      # PostgreSQL 18 stores data beneath /var/lib/postgresql/<major>/docker.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U packrat -d packrat']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    depends_on:
+      rustfs-volume-permissions:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:${RUSTFS_S3_PORT:-9000}:9000'
+      - '127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001'
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY_ID:?Set RUSTFS_ACCESS_KEY_ID in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_ACCESS_KEY:?Set RUSTFS_SECRET_ACCESS_KEY in .env}
+      RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
+      RUSTFS_OBS_LOGGER_LEVEL: info
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
+    volumes:
+      - rustfs-data:/data
+      - rustfs-logs:/logs
+    security_opt:
+      - 'no-new-privileges:true'
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health/ready']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  rustfs-volume-permissions:
+    image: alpine:3.24
+    network_mode: none
+    volumes:
+      - rustfs-data:/data
+      - rustfs-logs:/logs
+    command: >
+      sh -ec '
+        chown -R 10001:10001 /data /logs
+      '
+    restart: 'no'
+
+  rustfs-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY_ID:?Set RUSTFS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_ACCESS_KEY:?Set RUSTFS_SECRET_ACCESS_KEY in .env}
+      AWS_DEFAULT_REGION: ${RUSTFS_REGION:-us-east-1}
+      RUSTFS_BUCKET: ${RUSTFS_BUCKET:-packrat}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        if ! aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$RUSTFS_BUCKET" 2>/dev/null; then
+          aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$RUSTFS_BUCKET"
+        fi
+    restart: 'no'
+
+volumes:
+  postgres-data:
+  rustfs-data:
+  rustfs-logs:

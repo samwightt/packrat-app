@@ -34,15 +34,32 @@ describe('createUploadUrl', () => {
 		expect((command as PutObjectCommand).input).toEqual({
 			Bucket: 'packrat',
 			Key: 'saves/note.png',
-			ContentType: 'image/png'
+			ContentType: 'image/png',
+			ContentLength: undefined
 		});
-		expect(options).toEqual({ expiresIn: 300 });
+		expect(options).toEqual({ expiresIn: 300, signableHeaders: new Set(['content-type']) });
+	});
+
+	it('pins both content type and content length so the body must match', async () => {
+		await storage.createUploadUrl('users/u1/images/i1/original', {
+			contentType: 'image/png',
+			contentLength: 2048
+		});
+
+		const [, command, options] = getSignedUrlMock.mock.calls[0]!;
+		expect((command as PutObjectCommand).input).toEqual({
+			Bucket: 'packrat',
+			Key: 'users/u1/images/i1/original',
+			ContentType: 'image/png',
+			ContentLength: 2048
+		});
+		expect(options?.signableHeaders).toEqual(new Set(['content-type', 'content-length']));
 	});
 
 	it('honors a custom expiry', async () => {
 		await storage.createUploadUrl('saves/note.png', { expiresInSeconds: 60 });
 
-		expect(getSignedUrlMock.mock.calls[0]?.[2]).toEqual({ expiresIn: 60 });
+		expect(getSignedUrlMock.mock.calls[0]?.[2]).toMatchObject({ expiresIn: 60 });
 	});
 });
 

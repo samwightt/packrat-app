@@ -4,6 +4,11 @@
 
 - Use `vp` for Node.js and pnpm: it provisions both from `.node-version` and `package.json`. Run `vp install` after pulling, and run scripts with `vp run <script>` rather than invoking Node or pnpm directly.
 
+## Testing
+
+- Code must be thoroughly tested, not just exercised by the happy path. Cover the failure cases, retries, ownership/isolation boundaries, and other branches your change introduces.
+- Test extracted modules directly with unit tests, add component tests for UI state, and cover user-facing flows end to end.
+
 ## Pull requests
 
 - For every user-facing change, publish a GitHub Pull Request Artifact on the pull request so reviewers can see the result in the PR's **Artifacts** tab. Use `gh pr-artifact` from the `github/gh-pr-artifact` extension; GitHub Actions artifacts and Amp artifacts are not substitutes.

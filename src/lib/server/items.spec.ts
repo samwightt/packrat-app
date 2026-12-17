@@ -4,7 +4,7 @@ import { testUserFactory } from '../../../tests/factories/user';
 import { user } from './db/auth.schema';
 import { createDatabase } from './db/factory';
 import { items } from './db/schema';
-import { ItemRepository } from './items';
+import { InvalidItemCursorError, ItemRepository } from './items';
 
 let close: (() => Promise<void>) | undefined;
 
@@ -152,10 +152,21 @@ describe('item repository', () => {
 		expect(await repository.get(aliceId, existing.id)).toMatchObject({ title: 'New title' });
 	});
 
-	it('rejects a malformed cursor', async () => {
+	it('rejects malformed cursors with a typed error', async () => {
 		const { repository, aliceId } = await setup();
-		await expect(repository.list(aliceId, { cursor: 'not-a-cursor' })).rejects.toThrow(
-			'Invalid item cursor'
-		);
+		const malformed = [
+			'not-a-cursor',
+			Buffer.from('not json').toString('base64url'),
+			Buffer.from(JSON.stringify({ createdAt: '2026-01-01T00:00:00.000Z', id: '' })).toString(
+				'base64url'
+			),
+			Buffer.from(JSON.stringify({ createdAt: 'not-a-date', id: 'item-1' })).toString('base64url')
+		];
+
+		for (const cursor of malformed) {
+			await expect(repository.list(aliceId, { cursor })).rejects.toBeInstanceOf(
+				InvalidItemCursorError
+			);
+		}
 	});
 });

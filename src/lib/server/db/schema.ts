@@ -1,5 +1,16 @@
 import { relations, sql } from 'drizzle-orm';
-import { check, index, integer, pgEnum, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+	boolean,
+	check,
+	index,
+	integer,
+	pgEnum,
+	pgTable,
+	text,
+	timestamp,
+	unique,
+	uniqueIndex
+} from 'drizzle-orm/pg-core';
 import { user } from './auth.schema';
 
 export * from './auth.schema';
@@ -58,6 +69,67 @@ export type Image = typeof images.$inferSelect;
 export type NewImage = typeof images.$inferInsert;
 export type ImageStatus = Image['status'];
 
+export const tags = pgTable(
+	'tags',
+	{
+		id: text('id').primaryKey(),
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		slug: text('slug').notNull(),
+		description: text('description'),
+		// Millisecond precision matches JS Dates so updated_at round-trips exactly.
+		createdAt: timestamp('created_at', { precision: 3 }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { precision: 3 }).defaultNow().notNull()
+	},
+	(table) => [unique('tags_owner_id_slug_unique').on(table.ownerId, table.slug)]
+);
+
+export type Tag = typeof tags.$inferSelect;
+export type NewTag = typeof tags.$inferInsert;
+
+export const tagAliases = pgTable(
+	'tag_aliases',
+	{
+		id: text('id').primaryKey(),
+		tagId: text('tag_id')
+			.notNull()
+			.references(() => tags.id, { onDelete: 'cascade' }),
+		name: text('name').notNull()
+	},
+	(table) => [index('tag_aliases_tag_id_idx').on(table.tagId)]
+);
+
+export type TagAlias = typeof tagAliases.$inferSelect;
+export type NewTagAlias = typeof tagAliases.$inferInsert;
+
+// Every tag name and alias writes a row here. The unique constraint is the single source of
+// truth for case-insensitive uniqueness across names and aliases within an account.
+export const tagNames = pgTable(
+	'tag_names',
+	{
+		id: text('id').primaryKey(),
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		normalizedName: text('normalized_name').notNull(),
+		tagId: text('tag_id')
+			.notNull()
+			.references(() => tags.id, { onDelete: 'cascade' }),
+		isPrimary: boolean('is_primary').default(false).notNull()
+	},
+	(table) => [
+		unique('tag_names_owner_id_normalized_name_unique').on(table.ownerId, table.normalizedName),
+		uniqueIndex('tag_names_primary_per_tag_unique')
+			.on(table.tagId)
+			.where(sql`"is_primary"`)
+	]
+);
+
+export type TagName = typeof tagNames.$inferSelect;
+export type NewTagName = typeof tagNames.$inferInsert;
+
 export const notes = pgTable('notes', {
 	itemId: text('item_id')
 		.primaryKey()
@@ -94,5 +166,32 @@ export const notesRelations = relations(notes, ({ one }) => ({
 	item: one(items, {
 		fields: [notes.itemId],
 		references: [items.id]
+	})
+}));
+
+export const tagsRelations = relations(tags, ({ one, many }) => ({
+	owner: one(user, {
+		fields: [tags.ownerId],
+		references: [user.id]
+	}),
+	aliases: many(tagAliases),
+	names: many(tagNames)
+}));
+
+export const tagAliasesRelations = relations(tagAliases, ({ one }) => ({
+	tag: one(tags, {
+		fields: [tagAliases.tagId],
+		references: [tags.id]
+	})
+}));
+
+export const tagNamesRelations = relations(tagNames, ({ one }) => ({
+	owner: one(user, {
+		fields: [tagNames.ownerId],
+		references: [user.id]
+	}),
+	tag: one(tags, {
+		fields: [tagNames.tagId],
+		references: [tags.id]
 	})
 }));

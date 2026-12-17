@@ -1,12 +1,9 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import ImageUploader from '#lib/components/ImageUploader.svelte';
-	import Wordmark from '#lib/components/Wordmark.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	let initial = $derived(data.user.name.trim().charAt(0).toUpperCase() || 'P');
 	let uploader: ReturnType<typeof ImageUploader> | undefined = $state();
 
 	function refreshLibrary() {
@@ -18,179 +15,91 @@
 	<title>Your library — Packrat</title>
 </svelte:head>
 
-<div class="shell">
-	<header>
-		<Wordmark />
-		<div class="account">
-			<span class="avatar" aria-hidden="true">{initial}</span>
-			<span class="account-copy">
-				<strong>{data.user.name}</strong>
-				<small>{data.user.email}</small>
-			</span>
-			<form method="post" use:enhance>
-				<button class="sign-out" type="submit">Sign out</button>
-			</form>
-		</div>
-	</header>
-
-	<main>
-		<div class="heading">
-			<div>
-				<p class="eyebrow">Your library</p>
-				<h1>Good things, kept close.</h1>
-			</div>
-		</div>
-
-		<ImageUploader bind:this={uploader} onCreated={refreshLibrary} onDiscarded={refreshLibrary} />
-
-		{#if data.items.length === 0}
-			<section class="empty" aria-labelledby="empty-title">
-				<div class="empty-art" aria-hidden="true">
-					<div class="tile one"></div>
-					<div class="tile two"></div>
-					<div class="tile three"></div>
-					<div class="card-outline"></div>
-				</div>
-				<div class="empty-copy">
-					<p class="marker">A quiet beginning</p>
-					<h2 id="empty-title">Your first save will live here.</h2>
-					<p class="empty-body">
-						Drop images above or choose them from your computer. They show up here right away while
-						Packrat gets them ready.
-					</p>
-					<button class="empty-cta" type="button" onclick={() => uploader?.chooseFiles()}>
-						<span aria-hidden="true">+</span>
-						Upload an image
-					</button>
-				</div>
-			</section>
-		{:else}
-			<section class="library" aria-labelledby="library-title">
-				<div class="library-head">
-					<h2 id="library-title">Recent saves</h2>
-					<p class="library-count">
-						{#if data.nextCursor}
-							Showing the newest {data.items.length}
-						{:else}
-							{data.items.length}
-							{data.items.length === 1 ? 'item' : 'items'}
-						{/if}
-					</p>
-				</div>
-				<ul class="grid" aria-label="Library items">
-					{#each data.items as item, index (item.id)}
-						<li class="card" data-status={item.imageStatus ?? 'ready'}>
-							<div class="card-art">
-								{#if item.kind === 'image' && (item.imageStatus === 'pending' || item.imageStatus === 'processing')}
-									<div class="placeholder pending">
-										<span class="pending-dots" aria-hidden="true">···</span>
-										<span>
-											{item.imageStatus === 'pending' ? 'Waiting for processing' : 'Processing'}
-										</span>
-									</div>
-								{:else if item.kind === 'image'}
-									<div class="placeholder tone-{index % 3}"></div>
-								{:else}
-									<div class="placeholder note"></div>
-								{/if}
-							</div>
-							<div class="card-copy">
-								<h3 class="card-title">
-									{item.title ?? (item.kind === 'image' ? 'Untitled image' : 'Untitled note')}
-								</h3>
-								<span class="card-meta">
-									{#if item.imageStatus === 'pending'}
-										Pending
-									{:else if item.imageStatus === 'processing'}
-										Processing
-									{:else if item.imageStatus === 'failed'}
-										Could not process
-									{:else if item.kind === 'image'}
-										Image
-									{:else}
-										Note
-									{/if}
-								</span>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-	</main>
+<div class="heading">
+	<div>
+		<p class="eyebrow">Your library</p>
+		<h1>Good things, kept close.</h1>
+	</div>
 </div>
 
+<ImageUploader bind:this={uploader} onCreated={refreshLibrary} onDiscarded={refreshLibrary} />
+
+{#if data.items.length === 0}
+	<section class="empty" aria-labelledby="empty-title">
+		<div class="empty-art" aria-hidden="true">
+			<div class="tile one"></div>
+			<div class="tile two"></div>
+			<div class="tile three"></div>
+			<div class="card-outline"></div>
+		</div>
+		<div class="empty-copy">
+			<p class="marker">A quiet beginning</p>
+			<h2 id="empty-title">Your first save will live here.</h2>
+			<p class="empty-body">
+				Drop images above or choose them from your computer. They show up here right away while
+				Packrat gets them ready.
+			</p>
+			<button class="empty-cta" type="button" onclick={() => uploader?.chooseFiles()}>
+				<span aria-hidden="true">+</span>
+				Upload an image
+			</button>
+		</div>
+	</section>
+{:else}
+	<section class="library" aria-labelledby="library-title">
+		<div class="library-head">
+			<h2 id="library-title">Recent saves</h2>
+			<p class="library-count">
+				{#if data.nextCursor}
+					Showing the newest {data.items.length}
+				{:else}
+					{data.items.length}
+					{data.items.length === 1 ? 'item' : 'items'}
+				{/if}
+			</p>
+		</div>
+		<ul class="grid" aria-label="Library items">
+			{#each data.items as item, index (item.id)}
+				<li class="card" data-status={item.imageStatus ?? 'ready'}>
+					<div class="card-art">
+						{#if item.kind === 'image' && (item.imageStatus === 'pending' || item.imageStatus === 'processing')}
+							<div class="placeholder pending">
+								<span class="pending-dots" aria-hidden="true">···</span>
+								<span>
+									{item.imageStatus === 'pending' ? 'Waiting for processing' : 'Processing'}
+								</span>
+							</div>
+						{:else if item.kind === 'image'}
+							<div class="placeholder tone-{index % 3}"></div>
+						{:else}
+							<div class="placeholder note"></div>
+						{/if}
+					</div>
+					<div class="card-copy">
+						<h3 class="card-title">
+							{item.title ?? (item.kind === 'image' ? 'Untitled image' : 'Untitled note')}
+						</h3>
+						<span class="card-meta">
+							{#if item.imageStatus === 'pending'}
+								Pending
+							{:else if item.imageStatus === 'processing'}
+								Processing
+							{:else if item.imageStatus === 'failed'}
+								Could not process
+							{:else if item.kind === 'image'}
+								Image
+							{:else}
+								Note
+							{/if}
+						</span>
+					</div>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+
 <style>
-	.shell {
-		width: min(1160px, calc(100% - 2.5rem));
-		margin: 0 auto;
-	}
-
-	header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1.5rem;
-		padding: 1.4rem 0;
-		border-bottom: 1px solid var(--line);
-	}
-
-	.account {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-	}
-
-	.avatar {
-		display: grid;
-		place-items: center;
-		width: 2.4rem;
-		height: 2.4rem;
-		border-radius: 50%;
-		background: var(--russet);
-		color: var(--cream);
-		font-family: var(--font-display);
-		font-weight: 700;
-	}
-
-	.account-copy {
-		display: grid;
-		gap: 0.08rem;
-		line-height: 1.2;
-	}
-
-	.account-copy strong {
-		font-size: 0.87rem;
-	}
-
-	.account-copy small {
-		color: var(--ink-soft);
-		font-size: 0.75rem;
-	}
-
-	.account form {
-		margin-left: 0.4rem;
-	}
-
-	.sign-out {
-		padding: 0.45rem 0.7rem;
-		border: 1px solid var(--line);
-		border-radius: 999px;
-		background: transparent;
-		color: var(--ink-soft);
-		font-size: 0.8rem;
-		font-weight: 650;
-	}
-
-	.sign-out:hover {
-		border-color: rgba(29, 36, 31, 0.3);
-		color: var(--ink);
-	}
-
-	main {
-		padding: 3.5rem 0 4rem;
-	}
-
 	.heading {
 		display: flex;
 		align-items: end;
@@ -448,10 +357,6 @@
 	}
 
 	@media (max-width: 800px) {
-		.account-copy {
-			display: none;
-		}
-
 		.heading {
 			align-items: flex-start;
 			flex-direction: column;
@@ -463,24 +368,6 @@
 
 		.empty-art {
 			height: 230px;
-		}
-	}
-
-	@media (max-width: 520px) {
-		.shell {
-			width: min(100% - 1.5rem, 1160px);
-		}
-
-		.avatar {
-			display: none;
-		}
-
-		.account {
-			gap: 0.4rem;
-		}
-
-		main {
-			padding-top: 2.2rem;
 		}
 	}
 </style>

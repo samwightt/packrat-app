@@ -6,7 +6,12 @@ import { testUserFactory } from '../../../tests/factories/user';
 import { user } from './db/auth.schema';
 import { createDatabase } from './db/factory';
 import { images, items } from './db/schema';
-import { imageOriginalKey, ImageUploads, listImageStatuses } from './images';
+import {
+	ImageUploadConflictError,
+	imageOriginalKey,
+	ImageUploads,
+	listImageStatuses
+} from './images';
 import { ItemRepository } from './items';
 
 let close: (() => Promise<void>) | undefined;
@@ -45,7 +50,12 @@ async function setup() {
 describe('image uploads', () => {
 	it('creates a pending item and image with a pinned presigned PUT URL', async () => {
 		const { db, storage, uploads, aliceId } = await setup();
-		const input = { filename: 'harbour.png', contentType: 'image/png', byteSize: 4096 };
+		const input = {
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 4096,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		};
 
 		const result = await uploads.create(aliceId, input);
 
@@ -62,6 +72,7 @@ describe('image uploads', () => {
 			originalFilename: 'harbour.png',
 			contentType: 'image/png',
 			byteSize: 4096,
+			uploadKey: input.uploadKey,
 			status: 'pending',
 			error: null
 		});
@@ -84,10 +95,16 @@ describe('image uploads', () => {
 
 	it('keeps uploads of the same filename apart for each owner', async () => {
 		const { db, uploads, aliceId, bobId } = await setup();
-		const input = { filename: 'harbour.png', contentType: 'image/png', byteSize: 1024 };
+		const metadata = { filename: 'harbour.png', contentType: 'image/png', byteSize: 1024 };
 
-		const aliceUpload = await uploads.create(aliceId, input);
-		const bobUpload = await uploads.create(bobId, input);
+		const aliceUpload = await uploads.create(aliceId, {
+			...metadata,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		});
+		const bobUpload = await uploads.create(bobId, {
+			...metadata,
+			uploadKey: '22222222-2222-4222-8222-222222222222'
+		});
 
 		expect(aliceUpload.item.id).not.toBe(bobUpload.item.id);
 		expect(aliceUpload.image.originalKey).toMatch(/^users\/alice\/images\//);
@@ -105,7 +122,12 @@ describe('image uploads', () => {
 		const { db, uploads, aliceId } = await setup();
 
 		await expect(
-			uploads.create(aliceId, { filename: 'empty.png', contentType: 'image/png', byteSize: 0 })
+			uploads.create(aliceId, {
+				filename: 'empty.png',
+				contentType: 'image/png',
+				byteSize: 0,
+				uploadKey: '11111111-1111-4111-8111-111111111111'
+			})
 		).rejects.toThrow();
 		expect(await db.select().from(items)).toEqual([]);
 		expect(await db.select().from(images)).toEqual([]);
@@ -116,7 +138,8 @@ describe('image uploads', () => {
 		const created = await uploads.create(aliceId, {
 			filename: 'harbour.png',
 			contentType: 'image/png',
-			byteSize: 1024
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
 		});
 		storage.createUploadUrl.mockClear();
 
@@ -141,12 +164,121 @@ describe('image uploads', () => {
 		const created = await uploads.create(aliceId, {
 			filename: 'harbour.png',
 			contentType: 'image/png',
-			byteSize: 1024
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
 		});
 
 		await db.delete(items).where(eq(items.id, created.item.id));
 
 		expect(await db.select().from(images)).toEqual([]);
+	});
+
+	it('reuses the pending row when the same upload key is retried', async () => {
+		const { db, storage, uploads, aliceId } = await setup();
+		const input = {
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		};
+
+		const first = await uploads.create(aliceId, input);
+		const retried = await uploads.create(aliceId, input);
+
+		expect(retried.item.id).toBe(first.item.id);
+		expect(retried.image.itemId).toBe(first.image.itemId);
+		expect(retried.upload).toEqual(first.upload);
+		expect(storage.createUploadUrl).toHaveBeenCalledTimes(2);
+		expect(storage.createUploadUrl).toHaveBeenNthCalledWith(2, first.image.originalKey, {
+			contentType: 'image/png',
+			contentLength: 1024,
+			expiresInSeconds: 300
+		});
+		expect(await db.select().from(items)).toHaveLength(1);
+		expect(await db.select().from(images)).toHaveLength(1);
+	});
+
+	it('rejects an upload key that another owner already used', async () => {
+		const { db, uploads, aliceId, bobId } = await setup();
+		const input = {
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		};
+
+		await uploads.create(aliceId, input);
+
+		await expect(uploads.create(bobId, input)).rejects.toThrow(ImageUploadConflictError);
+		const stored = await db.select().from(items);
+		expect(stored).toHaveLength(1);
+		expect(stored[0]?.ownerId).toBe(aliceId);
+	});
+
+	it('rejects resuming an upload that is no longer pending', async () => {
+		const { db, uploads, aliceId } = await setup();
+		const input = {
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		};
+		await uploads.create(aliceId, input);
+		await db.update(images).set({ status: 'processing' });
+
+		await expect(uploads.create(aliceId, input)).rejects.toThrow(ImageUploadConflictError);
+	});
+
+	it('leaves no rows behind when signing the upload URL fails, so a retry creates one item', async () => {
+		const { db, storage, uploads, aliceId } = await setup();
+		const input = {
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		};
+		storage.createUploadUrl.mockRejectedValueOnce(new Error('signing unavailable'));
+
+		await expect(uploads.create(aliceId, input)).rejects.toThrow('signing unavailable');
+		expect(await db.select().from(items)).toEqual([]);
+		expect(await db.select().from(images)).toEqual([]);
+
+		const created = await uploads.create(aliceId, input);
+		expect(created.item.title).toBe('harbour.png');
+		expect(await db.select().from(items)).toHaveLength(1);
+	});
+});
+
+describe('discardPending', () => {
+	const input = {
+		filename: 'harbour.png',
+		contentType: 'image/png',
+		byteSize: 1024,
+		uploadKey: '11111111-1111-4111-8111-111111111111'
+	};
+
+	it('deletes a pending upload only for its owner', async () => {
+		const { db, uploads, aliceId, bobId } = await setup();
+		const created = await uploads.create(aliceId, input);
+
+		expect(await uploads.discardPending(bobId, created.item.id)).toBe(false);
+		expect(await db.select().from(items)).toHaveLength(1);
+
+		expect(await uploads.discardPending(aliceId, created.item.id)).toBe(true);
+		expect(await db.select().from(items)).toEqual([]);
+		expect(await db.select().from(images)).toEqual([]);
+		expect(await uploads.discardPending(aliceId, created.item.id)).toBe(false);
+	});
+
+	it('keeps uploads that already moved past pending', async () => {
+		const { db, uploads, aliceId } = await setup();
+		const created = await uploads.create(aliceId, input);
+		await db.update(images).set({ status: 'ready' });
+
+		expect(await uploads.discardPending(aliceId, created.item.id)).toBe(false);
+		expect(await uploads.discardPending(aliceId, 'missing')).toBe(false);
+		expect(await db.select().from(items)).toHaveLength(1);
+		expect(await db.select().from(images)).toHaveLength(1);
 	});
 });
 

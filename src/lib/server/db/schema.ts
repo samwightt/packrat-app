@@ -46,6 +46,8 @@ export const images = pgTable(
 		originalFilename: text('original_filename').notNull(),
 		contentType: text('content_type').notNull(),
 		byteSize: integer('byte_size').notNull(),
+		// Client-generated key so a retried create reuses the pending row instead of duplicating it.
+		uploadKey: text('upload_key').notNull().unique(),
 		status: imageStatus('status').notNull().default('pending'),
 		error: text('error')
 	},

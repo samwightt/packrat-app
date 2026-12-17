@@ -5,6 +5,7 @@ export type UploadStatus = 'waiting' | 'creating' | 'uploading' | 'uploaded' | '
 
 export interface UploadEntry {
 	key: string;
+	uploadKey: string;
 	filename: string;
 	contentType: string;
 	byteSize: number;
@@ -37,6 +38,8 @@ interface CreatedUpload {
 export interface ImageUploadQueueOptions {
 	/** Called once the server has created the pending item, before the file bytes are sent. */
 	onCreated?: (item: UploadCreatedItem) => void;
+	/** Called after a failed upload's pending item has been discarded server-side. */
+	onDiscarded?: (itemId: string) => void;
 	maxConcurrent?: number;
 	endpoint?: string;
 }
@@ -69,6 +72,7 @@ export function createImageUploadQueue(options: ImageUploadQueueOptions = {}) {
 	function addFiles(selected: File[]) {
 		for (const file of selected) {
 			const key = `upload-${nextKey++}`;
+			const uploadKey = crypto.randomUUID();
 			const contentType = file.type.trim().toLowerCase();
 			const parsed = v.safeParse(imageUploadSchema, {
 				filename: file.name,
@@ -79,6 +83,7 @@ export function createImageUploadQueue(options: ImageUploadQueueOptions = {}) {
 			if (!parsed.success) {
 				entries.push({
 					key,
+					uploadKey,
 					filename: file.name,
 					contentType,
 					byteSize: file.size,
@@ -94,6 +99,7 @@ export function createImageUploadQueue(options: ImageUploadQueueOptions = {}) {
 			files.set(key, file);
 			entries.push({
 				key,
+				uploadKey,
 				filename: parsed.output.filename,
 				contentType: parsed.output.contentType,
 				byteSize: parsed.output.byteSize,
@@ -128,16 +134,25 @@ export function createImageUploadQueue(options: ImageUploadQueueOptions = {}) {
 		entry.error = null;
 		entry.progress = 0;
 
+		// A fresh link means a 403 is likely a real mismatch rather than an expired signature.
+		const usesRefreshedLink = entry.itemId !== null;
+
 		try {
 			entry.status = 'creating';
-			const target = entry.itemId
-				? await refreshUpload(entry.itemId)
+			const target = usesRefreshedLink
+				? await refreshUpload(entry.itemId!)
 				: (await createUpload(entry)).upload;
 
 			entry.status = 'uploading';
-			await putFile(target.url, target.contentType, file, (percent) => {
-				entry.progress = percent;
-			});
+			await putFile(
+				target.url,
+				target.contentType,
+				file,
+				(percent) => {
+					entry.progress = percent;
+				},
+				!usesRefreshedLink
+			);
 
 			entry.progress = 100;
 			entry.status = 'uploaded';
@@ -161,7 +176,8 @@ export function createImageUploadQueue(options: ImageUploadQueueOptions = {}) {
 			body: JSON.stringify({
 				filename: entry.filename,
 				contentType: entry.contentType,
-				byteSize: entry.byteSize
+				byteSize: entry.byteSize,
+				uploadKey: entry.uploadKey
 			})
 		});
 
@@ -202,9 +218,26 @@ export function createImageUploadQueue(options: ImageUploadQueueOptions = {}) {
 		pump();
 	}
 
-	function dismiss(key: string) {
-		entries = entries.filter((entry) => entry.key !== key);
+	async function dismiss(key: string) {
+		const entry = findEntry(key);
+		if (!entry) return;
+
+		entries = entries.filter((candidate) => candidate.key !== key);
 		files.delete(key);
+
+		// A failed upload that already created rows would otherwise leave a pending card that
+		// can never finish. Uploaded entries belong in the library, so only errors are discarded.
+		if (entry.status === 'error' && entry.itemId) {
+			const itemId = entry.itemId;
+			try {
+				const response = await fetch(`${endpoint}/${encodeURIComponent(itemId)}`, {
+					method: 'DELETE'
+				});
+				if (response.ok || response.status === 404) options.onDiscarded?.(itemId);
+			} catch {
+				// Discarding is best effort; the upload row is already gone from the queue.
+			}
+		}
 	}
 
 	return {
@@ -244,7 +277,8 @@ function putFile(
 	url: string,
 	contentType: string,
 	file: File,
-	onProgress: (percent: number) => void
+	onProgress: (percent: number) => void,
+	retryOnForbidden: boolean
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const request = new XMLHttpRequest();
@@ -259,13 +293,24 @@ function putFile(
 				resolve();
 				return;
 			}
+			if (request.status === 403) {
+				reject(
+					new UploadError(
+						retryOnForbidden
+							? 'Storage rejected the upload link. Try again to refresh it.'
+							: 'Storage rejected the file. Check its type and size, then add it again.',
+						retryOnForbidden
+					)
+				);
+				return;
+			}
+			const retryable = retryableStatus(request.status);
 			reject(
 				new UploadError(
-					`Storage answered with ${request.status}. Try again in a moment.`,
-					request.status >= 500 ||
-						request.status === 408 ||
-						request.status === 429 ||
-						request.status === 403
+					retryable
+						? `Storage answered with ${request.status}. Try again in a moment.`
+						: `Storage answered with ${request.status}. The file was not saved.`,
+					retryable
 				)
 			);
 		});

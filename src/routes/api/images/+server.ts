@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
 import * as v from 'valibot';
 import { db } from '#lib/server/db/index.ts';
-import { ImageUploads } from '#lib/server/images.ts';
+import { ImageUploadConflictError, ImageUploads } from '#lib/server/images.ts';
 import { Storage } from '#lib/server/storage.ts';
-import { imageUploadSchema } from '#lib/validation/images.ts';
+import { imageUploadRequestSchema } from '#lib/validation/images.ts';
 import type { RequestHandler } from './$types';
 
 const uploads = new ImageUploads(db, new Storage());
@@ -20,7 +20,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		return json({ message: 'Send the upload details as JSON.' }, { status: 400 });
 	}
 
-	const parsed = v.safeParse(imageUploadSchema, body);
+	const parsed = v.safeParse(imageUploadRequestSchema, body);
 	if (!parsed.success) {
 		return json(
 			{ message: parsed.issues[0]?.message ?? 'Check the upload details.' },
@@ -28,26 +28,33 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		);
 	}
 
-	const { item, image, upload } = await uploads.create(locals.user.id, parsed.output);
+	try {
+		const { item, image, upload } = await uploads.create(locals.user.id, parsed.output);
 
-	return json(
-		{
-			item: {
-				id: item.id,
-				kind: item.kind,
-				title: item.title,
-				description: item.description,
-				createdAt: item.createdAt.toISOString()
+		return json(
+			{
+				item: {
+					id: item.id,
+					kind: item.kind,
+					title: item.title,
+					description: item.description,
+					createdAt: item.createdAt.toISOString()
+				},
+				image: {
+					itemId: image.itemId,
+					originalFilename: image.originalFilename,
+					contentType: image.contentType,
+					byteSize: image.byteSize,
+					status: image.status
+				},
+				upload
 			},
-			image: {
-				itemId: image.itemId,
-				originalFilename: image.originalFilename,
-				contentType: image.contentType,
-				byteSize: image.byteSize,
-				status: image.status
-			},
-			upload
-		},
-		{ status: 201 }
-	);
+			{ status: 201 }
+		);
+	} catch (error) {
+		if (error instanceof ImageUploadConflictError) {
+			return json({ message: error.message }, { status: 409 });
+		}
+		throw error;
+	}
 };

@@ -7,6 +7,7 @@ export const testImageFactory = Factory.define<NewImage>(({ sequence }) => ({
 	originalFilename: `image-${sequence}.png`,
 	contentType: 'image/png',
 	byteSize: 1024,
+	uploadKey: `upload-key-${sequence}`,
 	status: 'pending',
 	error: null
 }));

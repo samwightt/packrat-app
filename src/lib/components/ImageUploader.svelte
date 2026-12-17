@@ -8,11 +8,15 @@
 
 	interface Props {
 		onCreated?: (item: UploadCreatedItem) => void;
+		onDiscarded?: (itemId: string) => void;
 	}
 
-	let { onCreated }: Props = $props();
+	let { onCreated, onDiscarded }: Props = $props();
 
-	const queue = createImageUploadQueue({ onCreated: (item) => onCreated?.(item) });
+	const queue = createImageUploadQueue({
+		onCreated: (item) => onCreated?.(item),
+		onDiscarded: (itemId) => onDiscarded?.(itemId)
+	});
 	let dragActive = $state(false);
 	let dragDepth = 0;
 	let fileInput: HTMLInputElement | undefined = $state();
@@ -93,7 +97,9 @@
 	<UploadQueue
 		entries={queue.entries}
 		onRetry={(key) => queue.retry(key)}
-		onDismiss={(key) => queue.dismiss(key)}
+		onDismiss={(key) => {
+			void queue.dismiss(key);
+		}}
 	/>
 </section>
 

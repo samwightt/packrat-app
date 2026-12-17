@@ -9,7 +9,7 @@
 	let initial = $derived(data.user.name.trim().charAt(0).toUpperCase() || 'P');
 	let uploader: ReturnType<typeof ImageUploader> | undefined = $state();
 
-	function handleCreated() {
+	function refreshLibrary() {
 		void invalidateAll();
 	}
 </script>
@@ -41,7 +41,7 @@
 			</div>
 		</div>
 
-		<ImageUploader bind:this={uploader} onCreated={handleCreated} />
+		<ImageUploader bind:this={uploader} onCreated={refreshLibrary} onDiscarded={refreshLibrary} />
 
 		{#if data.items.length === 0}
 			<section class="empty" aria-labelledby="empty-title">
@@ -69,8 +69,12 @@
 				<div class="library-head">
 					<h2 id="library-title">Recent saves</h2>
 					<p class="library-count">
-						{data.items.length}
-						{data.items.length === 1 ? 'item' : 'items'}
+						{#if data.nextCursor}
+							Showing the newest {data.items.length}
+						{:else}
+							{data.items.length}
+							{data.items.length === 1 ? 'item' : 'items'}
+						{/if}
 					</p>
 				</div>
 				<ul class="grid" aria-label="Library items">

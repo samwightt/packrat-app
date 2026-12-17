@@ -27,7 +27,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 			title: item.title,
 			createdAt: item.createdAt.toISOString(),
 			imageStatus: imageStatuses[item.id] ?? null
-		}))
+		})),
+		nextCursor: library.nextCursor
 	};
 };
 

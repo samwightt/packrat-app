@@ -5,8 +5,10 @@ CREATE TABLE "images" (
 	"original_filename" text NOT NULL,
 	"content_type" text NOT NULL,
 	"byte_size" integer NOT NULL,
+	"upload_key" text NOT NULL,
 	"status" "image_status" DEFAULT 'pending' NOT NULL,
 	"error" text,
+	CONSTRAINT "images_upload_key_unique" UNIQUE("upload_key"),
 	CONSTRAINT "images_byte_size_positive" CHECK ("images"."byte_size" > 0)
 );
 --> statement-breakpoint

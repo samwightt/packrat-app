@@ -31,6 +31,9 @@ export default defineConfig({
 		}
 	},
 	test: {
+		// PGlite tests build and migrate a database template on first use, which can exceed the
+		// 5s default when files run in parallel on CI.
+		testTimeout: 30_000,
 		expect: { requireAssertions: true },
 		projects: [
 			{

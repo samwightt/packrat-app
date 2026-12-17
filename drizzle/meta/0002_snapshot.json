@@ -1,5 +1,5 @@
 {
-	"id": "8e450e22-4ced-4c9c-bce3-cf2545d8db42",
+	"id": "c8294bce-f2b8-4168-8781-a32577213698",
 	"prevId": "47bc56fb-58f5-4d6c-a87c-4185576c9eea",
 	"version": "7",
 	"dialect": "postgresql",
@@ -38,6 +38,12 @@
 					"primaryKey": false,
 					"notNull": true
 				},
+				"upload_key": {
+					"name": "upload_key",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
 				"status": {
 					"name": "status",
 					"type": "image_status",
@@ -66,7 +72,13 @@
 				}
 			},
 			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
+			"uniqueConstraints": {
+				"images_upload_key_unique": {
+					"name": "images_upload_key_unique",
+					"nullsNotDistinct": false,
+					"columns": ["upload_key"]
+				}
+			},
 			"policies": {},
 			"checkConstraints": {
 				"images_byte_size_positive": {

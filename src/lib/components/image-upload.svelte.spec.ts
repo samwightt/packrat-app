@@ -26,6 +26,8 @@ const uploadTarget = {
 	expiresInSeconds: 300
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -87,7 +89,7 @@ describe('uploadProgressPercent', () => {
 });
 
 describe('createImageUploadQueue', () => {
-	it('rejects unsupported and oversized files locally without calling the server', () => {
+	it('rejects unsupported and oversized files locally without calling the server', async () => {
 		const queue = createImageUploadQueue();
 		const notes = new File(['plain text'], 'notes.txt', { type: 'text/plain' });
 		const huge = new File([new Uint8Array(4)], 'huge.png', { type: 'image/png' });
@@ -109,7 +111,7 @@ describe('createImageUploadQueue', () => {
 		queue.retry(queue.entries[0]!.key);
 		expect(queue.entries[0]?.status).toBe('error');
 
-		queue.dismiss(queue.entries[0]!.key);
+		await queue.dismiss(queue.entries[0]!.key);
 		expect(queue.entries.map((entry) => entry.filename)).toEqual(['huge.png']);
 	});
 
@@ -123,11 +125,14 @@ describe('createImageUploadQueue', () => {
 		queue.addFiles([pngFile('  harbour.png  ', 8)]);
 		await vi.waitFor(() => expect(queue.entries[0]?.status).toBe('uploaded'));
 
-		expect(creates).toEqual([
-			{
-				body: { filename: 'harbour.png', contentType: 'image/png', byteSize: 8 }
-			}
-		]);
+		expect(creates).toHaveLength(1);
+		expect(creates[0]?.body).toMatchObject({
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 8
+		});
+		const uploadKey = (creates[0]!.body as { uploadKey: string }).uploadKey;
+		expect(uploadKey).toMatch(UUID);
 		expect(onCreated).toHaveBeenCalledExactlyOnceWith(createdItem);
 		expect(puts).toHaveLength(1);
 		expect(puts[0]).toMatchObject({
@@ -136,6 +141,7 @@ describe('createImageUploadQueue', () => {
 			byteSize: 8
 		});
 		expect(queue.entries[0]).toMatchObject({
+			uploadKey,
 			status: 'uploaded',
 			progress: 100,
 			error: null,
@@ -143,8 +149,42 @@ describe('createImageUploadQueue', () => {
 			itemId: 'item-1'
 		});
 
-		queue.dismiss(queue.entries[0]!.key);
+		await queue.dismiss(queue.entries[0]!.key);
 		expect(queue.entries).toEqual([]);
+	});
+
+	it('infers a type for HEIC files the browser reports without a MIME type', async () => {
+		const creates: CreateRequest[] = [];
+		const puts: PutRequest[] = [];
+		server.use(
+			http.post(`${apiOrigin}/api/images`, async ({ request }) => {
+				const body = (await request.json()) as { contentType: string };
+				creates.push({ body });
+				return HttpResponse.json(
+					{
+						item: createdItem,
+						upload: { ...uploadTarget, contentType: body.contentType }
+					},
+					{ status: 201 }
+				);
+			}),
+			capturePut(puts)
+		);
+		const queue = createImageUploadQueue();
+		const heic = new NodeFile([new Uint8Array(8)], 'beach.HEIC', {
+			type: ''
+		}) as unknown as File;
+
+		queue.addFiles([heic]);
+		await vi.waitFor(() => expect(queue.entries[0]?.status).toBe('uploaded'));
+
+		expect(queue.entries[0]).toMatchObject({ filename: 'beach.HEIC', contentType: 'image/heic' });
+		expect(creates[0]?.body).toMatchObject({
+			filename: 'beach.HEIC',
+			contentType: 'image/heic',
+			byteSize: 8
+		});
+		expect(puts[0]?.contentType).toBe('image/heic');
 	});
 
 	it('keeps the entry uploading until storage accepts the body', async () => {
@@ -170,12 +210,12 @@ describe('createImageUploadQueue', () => {
 		expect(queue.entries[0]?.progress).toBe(100);
 	});
 
-	it('retries a transient create failure by creating the upload again', async () => {
-		let attempts = 0;
+	it('retries a transient create failure with the same upload key', async () => {
+		const creates: CreateRequest[] = [];
 		server.use(
-			http.post(`${apiOrigin}/api/images`, () => {
-				attempts += 1;
-				if (attempts === 1) {
+			http.post(`${apiOrigin}/api/images`, async ({ request }) => {
+				creates.push({ body: await request.json() });
+				if (creates.length === 1) {
 					return HttpResponse.json({ message: 'Storage is warming up.' }, { status: 503 });
 				}
 				return imageUploadResponse();
@@ -194,7 +234,10 @@ describe('createImageUploadQueue', () => {
 
 		queue.retry(queue.entries[0]!.key);
 		await vi.waitFor(() => expect(queue.entries[0]?.status).toBe('uploaded'));
-		expect(attempts).toBe(2);
+		expect(creates).toHaveLength(2);
+		const keys = creates.map((create) => (create.body as { uploadKey: string }).uploadKey);
+		expect(keys[0]).toMatch(UUID);
+		expect(keys[1]).toBe(keys[0]);
 		expect(queue.entries[0]).toMatchObject({ itemId: 'item-1', error: null });
 	});
 
@@ -321,6 +364,97 @@ describe('createImageUploadQueue', () => {
 		const settledRequests = requests;
 		queue.retry(queue.entries[0]!.key);
 		expect(requests).toBe(settledRequests);
+	});
+
+	it('stops offering retries when a refreshed upload link still gets 403', async () => {
+		const freshTarget = {
+			url: `${storageUrl.replace(':itemId', 'item-1')}?sig=2`,
+			contentType: 'image/png',
+			expiresInSeconds: 300
+		};
+		const puts: PutRequest[] = [];
+		let refreshRequests = 0;
+		server.use(
+			captureCreate([]),
+			http.put(storageUrl, async ({ request }) => {
+				puts.push({
+					url: request.url,
+					contentType: request.headers.get('content-type'),
+					byteSize: (await request.arrayBuffer()).byteLength
+				});
+				return new HttpResponse(null, { status: 403 });
+			}),
+			http.post(`${apiOrigin}/api/images/:itemId/upload-url`, () => {
+				refreshRequests += 1;
+				return HttpResponse.json(freshTarget);
+			})
+		);
+		const queue = createImageUploadQueue();
+
+		queue.addFiles([pngFile()]);
+		await vi.waitFor(() => expect(queue.entries[0]?.status).toBe('error'));
+		expect(queue.entries[0]).toMatchObject({
+			error: 'Storage rejected the upload link. Try again to refresh it.',
+			retryable: true
+		});
+
+		queue.retry(queue.entries[0]!.key);
+		await vi.waitFor(() =>
+			expect(queue.entries[0]).toMatchObject({ status: 'error', retryable: false })
+		);
+		expect(queue.entries[0]?.error).toBe(
+			'Storage rejected the file. Check its type and size, then add it again.'
+		);
+		expect(refreshRequests).toBe(1);
+		expect(puts.map((put) => put.url)).toEqual([uploadTarget.url, freshTarget.url]);
+
+		queue.retry(queue.entries[0]!.key);
+		expect(refreshRequests).toBe(1);
+		expect(puts).toHaveLength(2);
+	});
+
+	it('discards a failed pending item when dismissed', async () => {
+		const deletes: string[] = [];
+		const onDiscarded = vi.fn();
+		server.use(
+			captureCreate([]),
+			capturePut([], () => new HttpResponse(null, { status: 500 })),
+			http.delete(`${apiOrigin}/api/images/:itemId`, ({ request }) => {
+				deletes.push(request.url);
+				return new HttpResponse(null, { status: 204 });
+			})
+		);
+		const queue = createImageUploadQueue({ onDiscarded });
+
+		queue.addFiles([pngFile()]);
+		await vi.waitFor(() => expect(queue.entries[0]?.status).toBe('error'));
+		await queue.dismiss(queue.entries[0]!.key);
+
+		expect(queue.entries).toEqual([]);
+		expect(deletes).toEqual([`${apiOrigin}/api/images/item-1`]);
+		expect(onDiscarded).toHaveBeenCalledExactlyOnceWith('item-1');
+	});
+
+	it('keeps the created item when an uploaded entry is dismissed', async () => {
+		const deletes: string[] = [];
+		const onDiscarded = vi.fn();
+		server.use(
+			captureCreate([]),
+			capturePut([]),
+			http.delete(`${apiOrigin}/api/images/:itemId`, ({ request }) => {
+				deletes.push(request.url);
+				return new HttpResponse(null, { status: 204 });
+			})
+		);
+		const queue = createImageUploadQueue({ onDiscarded });
+
+		queue.addFiles([pngFile()]);
+		await vi.waitFor(() => expect(queue.entries[0]?.status).toBe('uploaded'));
+		await queue.dismiss(queue.entries[0]!.key);
+
+		expect(queue.entries).toEqual([]);
+		expect(deletes).toEqual([]);
+		expect(onDiscarded).not.toHaveBeenCalled();
 	});
 
 	it('reports storage connection failures as retryable', async () => {

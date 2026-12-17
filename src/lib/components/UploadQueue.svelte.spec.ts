@@ -6,6 +6,7 @@ import UploadQueue from './UploadQueue.svelte';
 function entry(overrides: Partial<UploadEntry> = {}): UploadEntry {
 	return {
 		key: 'upload-1',
+		uploadKey: '11111111-1111-4111-8111-111111111111',
 		filename: 'harbour.png',
 		contentType: 'image/png',
 		byteSize: 8,

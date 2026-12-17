@@ -29,3 +29,6 @@ playwright-report
 
 # Coverage
 coverage
+
+# Amp
+.amp/portals/*

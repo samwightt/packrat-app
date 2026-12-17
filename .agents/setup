@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+step_started=$SECONDS
+log() {
+	printf '[setup] %s (%ss)\n' "$1" "$((SECONDS - step_started))"
+}
+
+vp_version="$(sed -n 's/.*"vite-plus": "[^0-9]*\([0-9][^"]*\)".*/\1/p' package.json | head -n 1)"
+if [ -z "$vp_version" ]; then
+	echo '[setup] Could not read the vite-plus version from package.json' >&2
+	exit 1
+fi
+
+load_vp_env() {
+	if [ -f "$HOME/.config/vite-plus/env" ]; then
+		# shellcheck disable=SC1091
+		. "$HOME/.config/vite-plus/env"
+	fi
+}
+
+load_vp_env
+vp_current="$(vp --version 2>/dev/null || true)"
+vp_current="${vp_current%%$'\n'*}"
+if [ "$vp_current" != "vp v${vp_version}" ]; then
+	echo "[setup] Installing Vite+ v${vp_version}"
+	curl -fsSL --compressed https://vite.plus |
+		VP_VERSION="$vp_version" VP_NODE_MANAGER=yes bash
+	load_vp_env
+fi
+
+vp_bin="$(type -P vp || true)"
+if [ -z "$vp_bin" ]; then
+	echo '[setup] vp is not available after installation' >&2
+	exit 1
+fi
+mkdir -p "$HOME/.local/bin"
+if [ "$vp_bin" != "$HOME/.local/bin/vp" ]; then
+	ln -sfn "$vp_bin" "$HOME/.local/bin/vp"
+fi
+log 'Vite+ ready'
+
+if [ ! -f .env ] && [ -f .env.example ]; then
+	cp -- .env.example .env
+fi
+log 'Environment file ready'
+
+vp install --frozen-lockfile
+log 'Dependencies installed'
+
+vp exec playwright install chromium --only-shell
+log 'Playwright browser ready'

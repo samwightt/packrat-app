@@ -4,7 +4,7 @@
 	let { compact = false }: { compact?: boolean } = $props();
 </script>
 
-<a class="wordmark" href={resolve('/')} aria-label="Packrat home">
+<a class="wordmark" href={resolve('/(app)')} aria-label="Packrat home">
 	<span class="mark" aria-hidden="true">
 		<span class="mark-card dark"></span>
 		<span class="mark-card light"></span>

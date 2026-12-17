@@ -1,13 +1,11 @@
-import { redirect } from '@sveltejs/kit';
-import { auth } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
 import { listImageStatuses } from '#lib/server/images.ts';
 import { ItemRepository } from '#lib/server/items.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
-	if (!locals.user) redirect(303, '/signin');
-	const ownerId = locals.user.id;
+export const load: PageServerLoad = async ({ parent }) => {
+	const { user } = await parent();
+	const ownerId = user.id;
 
 	const library = await new ItemRepository(db).list(ownerId);
 	const imageStatuses = await listImageStatuses(
@@ -17,10 +15,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 	);
 
 	return {
-		user: {
-			name: locals.user.name,
-			email: locals.user.email
-		},
 		items: library.items.map((item) => ({
 			id: item.id,
 			kind: item.kind,
@@ -30,11 +24,4 @@ export const load: PageServerLoad = async ({ locals }) => {
 		})),
 		nextCursor: library.nextCursor
 	};
-};
-
-export const actions: Actions = {
-	default: async ({ request }) => {
-		await auth.api.signOut({ headers: request.headers });
-		redirect(303, '/signin');
-	}
 };

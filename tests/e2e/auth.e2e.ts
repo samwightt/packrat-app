@@ -12,6 +12,8 @@ test('creates an account, signs out, and signs back in', async ({ page }) => {
 
 	await expect(page).toHaveURL('/');
 	await expect(page.getByRole('heading', { name: 'Good things, kept close.' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Library' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
 	await expect(page.getByText(testUser.email)).toBeVisible();
 
 	await page.getByRole('button', { name: 'Sign out' }).click();
@@ -28,4 +30,5 @@ test('creates an account, signs out, and signs back in', async ({ page }) => {
 
 	await expect(page).toHaveURL('/');
 	await expect(page.getByText(testUser.name)).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Library' })).toBeVisible();
 });

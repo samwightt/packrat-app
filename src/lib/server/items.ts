@@ -13,6 +13,13 @@ interface ItemCursor {
 	id: string;
 }
 
+export class InvalidItemCursorError extends Error {
+	constructor() {
+		super('Invalid item cursor');
+		this.name = 'InvalidItemCursorError';
+	}
+}
+
 // Clients treat the token as opaque, though it is only URL-safe base64 JSON: SQL owner scoping
 // is the security boundary, so tampering only moves the caller's own pagination position.
 function encodeItemCursor({ createdAt, id }: ItemCursor): string {
@@ -27,7 +34,7 @@ function decodeItemCursor(cursor: string): ItemCursor {
 	try {
 		payload = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
 	} catch {
-		throw new Error('Invalid item cursor');
+		throw new InvalidItemCursorError();
 	}
 
 	if (
@@ -37,12 +44,12 @@ function decodeItemCursor(cursor: string): ItemCursor {
 		typeof (payload as { id?: unknown }).id !== 'string' ||
 		!(payload as { id: string }).id
 	) {
-		throw new Error('Invalid item cursor');
+		throw new InvalidItemCursorError();
 	}
 
 	const { createdAt: rawCreatedAt, id } = payload as { createdAt: string; id: string };
 	const createdAt = new Date(rawCreatedAt);
-	if (Number.isNaN(createdAt.getTime())) throw new Error('Invalid item cursor');
+	if (Number.isNaN(createdAt.getTime())) throw new InvalidItemCursorError();
 
 	return { createdAt, id };
 }

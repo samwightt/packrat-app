@@ -1,5 +1,6 @@
+import * as v from 'valibot';
 import { describe, expect, it } from 'vite-plus/test';
-import { normalizeTagName, slugifyTagName } from './tags';
+import { normalizeTagName, slugifyTagName, tagNameSchema } from './tags';
 
 describe('normalizeTagName', () => {
 	it('keeps the typed case and internal spacing in the display name', () => {
@@ -24,6 +25,22 @@ describe('normalizeTagName', () => {
 
 	it('normalizes a blank name to an empty key', () => {
 		expect(normalizeTagName(' #  ')).toEqual({ name: '', key: '' });
+	});
+});
+
+describe('tagNameSchema', () => {
+	it('validates and normalizes a tag name', () => {
+		expect(v.parse(tagNameSchema, '  #New   York  ')).toEqual({
+			name: 'New York',
+			key: 'new york'
+		});
+	});
+
+	it('rejects a blank or hash-only name', () => {
+		expect(v.safeParse(tagNameSchema, '   ').success).toBe(false);
+		const result = v.safeParse(tagNameSchema, ' #  ');
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.issues[0]?.message).toBe('Enter a tag name.');
 	});
 });
 

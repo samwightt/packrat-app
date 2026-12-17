@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, like, ne } from 'drizzle-orm';
-import { normalizeTagName, slugifyTagName, type NormalizedTagName } from '../validation/tags';
+import * as v from 'valibot';
+import {
+	normalizeTagName,
+	slugifyTagName,
+	tagNameSchema,
+	type NormalizedTagName
+} from '../validation/tags';
 import type { Database } from './db/factory';
 import { tagAliases, tagNames, tags, type Tag, type TagAlias } from './db/schema';
 
@@ -37,9 +43,7 @@ interface NameConflict {
 }
 
 function requireTagName(raw: string): NormalizedTagName {
-	const normalized = normalizeTagName(raw);
-	if (!normalized.name) throw new Error('Tag name is required');
-	return normalized;
+	return v.parse(tagNameSchema, raw);
 }
 
 function normalizeSearchLimit(limit: number): number {

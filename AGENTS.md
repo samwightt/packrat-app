@@ -4,6 +4,10 @@
 
 - Use `vp` for Node.js and pnpm: it provisions both from `.node-version` and `package.json`. Run `vp install` after pulling, and run scripts with `vp run <script>` rather than invoking Node or pnpm directly.
 
+## Validation
+
+- Use `valibot` for validation schemas and input parsing in `src/lib/validation/`.
+
 ## Testing
 
 - Code must be thoroughly tested, not just exercised by the happy path. Cover the failure cases, retries, ownership/isolation boundaries, and other branches your change introduces.

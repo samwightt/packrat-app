@@ -2,11 +2,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { testTagFactory } from '../../../tests/factories/tag';
 import { testTagAliasFactory } from '../../../tests/factories/tag-alias';
+import { testTagParentFactory } from '../../../tests/factories/tag-parent';
 import { testUserFactory } from '../../../tests/factories/user';
 import { user } from './db/auth.schema';
 import { createDatabase } from './db/factory';
-import { tagAliases, tagNames, tags, type Tag } from './db/schema';
-import { TagNameConflictError, TagRepository } from './tags';
+import { tagAliases, tagNames, tagParents, tags, type Tag } from './db/schema';
+import { TagCycleError, TagNameConflictError, TagNotFoundError, TagRepository } from './tags';
 
 let close: (() => Promise<void>) | undefined;
 
@@ -359,13 +360,292 @@ describe('tag repository', () => {
 	it('round-trips rows built with fishery factories', async () => {
 		const { db, aliceId } = await setup();
 		const tag = testTagFactory.build({ ownerId: aliceId });
-		await db.insert(tags).values(tag);
+		const parentTag = testTagFactory.build({ ownerId: aliceId });
+		await db.insert(tags).values([tag, parentTag]);
 		const alias = testTagAliasFactory.build({ tagId: tag.id });
 		await db.insert(tagAliases).values(alias);
+		const parent = testTagParentFactory.build({ childId: tag.id, parentId: parentTag.id });
+		await db.insert(tagParents).values(parent);
 
 		const storedTag = await db.select().from(tags).where(eq(tags.id, tag.id));
 		const storedAlias = await db.select().from(tagAliases).where(eq(tagAliases.id, alias.id));
+		const storedParent = await db.select().from(tagParents);
 		expect(storedTag[0]).toMatchObject({ id: tag.id, ownerId: aliceId });
 		expect(storedAlias[0]).toMatchObject({ id: alias.id, tagId: tag.id });
+		expect(storedParent).toEqual([{ childId: tag.id, parentId: parentTag.id }]);
+	});
+});
+
+const tagNamesOf = (values: Tag[]) => values.map((tag) => tag.name);
+
+async function setupDiamond() {
+	const context = await setup();
+	const { repository, aliceId } = context;
+
+	const animal = await repository.createTag(aliceId, { name: 'animal' });
+	const cat = await repository.createTag(aliceId, { name: 'cat' });
+	const babyAnimals = await repository.createTag(aliceId, { name: 'baby animals' });
+	const kitten = await repository.createTag(aliceId, { name: 'kitten' });
+
+	await repository.addParent(aliceId, cat.id, animal.id);
+	await repository.addParent(aliceId, babyAnimals.id, animal.id);
+	await repository.addParent(aliceId, kitten.id, cat.id);
+	await repository.addParent(aliceId, kitten.id, babyAnimals.id);
+
+	return { ...context, animal, cat, babyAnimals, kitten };
+}
+
+describe('tag hierarchy', () => {
+	it('adds and removes direct parents with multiple parents per tag', async () => {
+		const { db, repository, aliceId, bobId } = await setup();
+		const kitten = await repository.createTag(aliceId, { name: 'kitten' });
+		const cat = await repository.createTag(aliceId, { name: 'cat' });
+		const babyAnimals = await repository.createTag(aliceId, { name: 'baby animals' });
+
+		expect(await repository.addParent(aliceId, kitten.id, cat.id)).toBe(true);
+		expect(await repository.addParent(aliceId, kitten.id, babyAnimals.id)).toBe(true);
+		expect(await repository.addParent(aliceId, kitten.id, cat.id)).toBe(false);
+		expect(await db.select().from(tagParents)).toHaveLength(2);
+
+		expect(tagNamesOf(await repository.getParents(aliceId, kitten.id))).toEqual([
+			'baby animals',
+			'cat'
+		]);
+		expect(tagNamesOf(await repository.getChildren(aliceId, cat.id))).toEqual(['kitten']);
+		expect(await repository.getParents(bobId, kitten.id)).toEqual([]);
+		expect(await repository.getChildren(bobId, cat.id)).toEqual([]);
+
+		expect(await repository.removeParent(bobId, kitten.id, cat.id)).toBe(false);
+		const missing = await repository.createTag(aliceId, { name: 'missing' });
+		expect(await repository.removeParent(aliceId, kitten.id, missing.id)).toBe(false);
+		expect(await repository.removeParent(aliceId, kitten.id, cat.id)).toBe(true);
+		expect(await repository.removeParent(aliceId, kitten.id, cat.id)).toBe(false);
+		expect(tagNamesOf(await repository.getParents(aliceId, kitten.id))).toEqual(['baby animals']);
+		expect(await repository.getChildren(aliceId, cat.id)).toEqual([]);
+	});
+
+	it('rejects a tag becoming its own parent', async () => {
+		const { db, repository, aliceId } = await setup();
+		const cat = await repository.createTag(aliceId, { name: 'cat' });
+
+		const error = await repository
+			.addParent(aliceId, cat.id, cat.id)
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(TagCycleError);
+		expect(error).toMatchObject({
+			code: 'TAG_CYCLE',
+			message: 'A tag cannot be its own parent.',
+			path: [
+				{ id: cat.id, name: 'cat' },
+				{ id: cat.id, name: 'cat' }
+			]
+		});
+		expect(await db.select().from(tagParents)).toEqual([]);
+	});
+
+	it('rejects a two-node cycle with the closed path', async () => {
+		const { db, repository, aliceId } = await setup();
+		const cat = await repository.createTag(aliceId, { name: 'cat' });
+		const animal = await repository.createTag(aliceId, { name: 'animal' });
+
+		expect(await repository.addParent(aliceId, cat.id, animal.id)).toBe(true);
+
+		const error = await repository
+			.addParent(aliceId, animal.id, cat.id)
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(TagCycleError);
+		expect(error).toMatchObject({
+			code: 'TAG_CYCLE',
+			path: [
+				{ id: animal.id, name: 'animal' },
+				{ id: cat.id, name: 'cat' },
+				{ id: animal.id, name: 'animal' }
+			]
+		});
+		expect((error as TagCycleError).message).toContain('animal → cat → animal');
+		expect(await db.select().from(tagParents)).toEqual([{ childId: cat.id, parentId: animal.id }]);
+	});
+
+	it('rejects a three-node cycle and includes every tag in the path', async () => {
+		const { db, repository, aliceId } = await setup();
+		const kitten = await repository.createTag(aliceId, { name: 'kitten' });
+		const cat = await repository.createTag(aliceId, { name: 'cat' });
+		const animal = await repository.createTag(aliceId, { name: 'animal' });
+
+		expect(await repository.addParent(aliceId, kitten.id, cat.id)).toBe(true);
+		expect(await repository.addParent(aliceId, cat.id, animal.id)).toBe(true);
+
+		const error = await repository
+			.addParent(aliceId, animal.id, kitten.id)
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(TagCycleError);
+		expect((error as TagCycleError).path.map((tag) => tag.id)).toEqual([
+			animal.id,
+			kitten.id,
+			cat.id,
+			animal.id
+		]);
+		expect((error as TagCycleError).path.map((tag) => tag.name)).toEqual([
+			'animal',
+			'kitten',
+			'cat',
+			'animal'
+		]);
+		expect(await db.select().from(tagParents)).toHaveLength(2);
+	});
+
+	it('rejects cross-owner and missing tags', async () => {
+		const { db, repository, aliceId, bobId } = await setup();
+		const aliceCat = await repository.createTag(aliceId, { name: 'cat' });
+		const aliceAnimal = await repository.createTag(aliceId, { name: 'animal' });
+		const bobCat = await repository.createTag(bobId, { name: 'cat' });
+
+		await expect(repository.addParent(aliceId, aliceCat.id, bobCat.id)).rejects.toMatchObject({
+			code: 'TAG_NOT_FOUND',
+			tagIds: [bobCat.id]
+		});
+		await expect(repository.addParent(aliceId, bobCat.id, aliceCat.id)).rejects.toBeInstanceOf(
+			TagNotFoundError
+		);
+		await expect(repository.addParent(bobId, aliceCat.id, aliceAnimal.id)).rejects.toMatchObject({
+			code: 'TAG_NOT_FOUND',
+			tagIds: [aliceCat.id, aliceAnimal.id]
+		});
+		await expect(repository.addParent(aliceId, aliceCat.id, 'missing')).rejects.toMatchObject({
+			code: 'TAG_NOT_FOUND',
+			tagIds: ['missing']
+		});
+		expect(await db.select().from(tagParents)).toEqual([]);
+
+		await repository.addParent(aliceId, aliceCat.id, aliceAnimal.id);
+		expect(await repository.getParents(bobId, aliceCat.id)).toEqual([]);
+		expect(await repository.getChildren(bobId, aliceAnimal.id)).toEqual([]);
+		expect(await repository.getAncestors(bobId, aliceCat.id)).toEqual([]);
+		expect(await repository.getDescendants(bobId, aliceAnimal.id)).toEqual([]);
+		expect(await repository.expandTagIds(bobId, [aliceAnimal.id, bobCat.id])).toEqual([bobCat.id]);
+	});
+
+	it('walks ancestors and descendants once through diamonds', async () => {
+		const { repository, aliceId, animal, cat, kitten } = await setupDiamond();
+
+		expect(tagNamesOf(await repository.getAncestors(aliceId, animal.id))).toEqual([]);
+		expect(tagNamesOf(await repository.getAncestors(aliceId, cat.id))).toEqual(['animal']);
+		expect(tagNamesOf(await repository.getAncestors(aliceId, kitten.id))).toEqual([
+			'animal',
+			'baby animals',
+			'cat'
+		]);
+		expect(tagNamesOf(await repository.getDescendants(aliceId, animal.id))).toEqual([
+			'baby animals',
+			'cat',
+			'kitten'
+		]);
+		expect(tagNamesOf(await repository.getDescendants(aliceId, kitten.id))).toEqual([]);
+		expect(tagNamesOf(await repository.getParents(aliceId, kitten.id))).toEqual([
+			'baby animals',
+			'cat'
+		]);
+		expect(tagNamesOf(await repository.getChildren(aliceId, animal.id))).toEqual([
+			'baby animals',
+			'cat'
+		]);
+	});
+
+	it('handles deep chains in both directions and rejects closing one', async () => {
+		const { repository, aliceId } = await setup();
+		const chain: Tag[] = [];
+		for (let index = 0; index < 12; index++) {
+			chain.push(
+				await repository.createTag(aliceId, { name: `level-${String(index).padStart(2, '0')}` })
+			);
+		}
+		for (let index = 0; index < chain.length - 1; index++) {
+			await repository.addParent(aliceId, chain[index]!.id, chain[index + 1]!.id);
+		}
+
+		const bottom = chain[0]!;
+		const top = chain.at(-1)!;
+		expect(tagNamesOf(await repository.getAncestors(aliceId, bottom.id))).toEqual(
+			chain.slice(1).map((tag) => tag.name)
+		);
+		expect(tagNamesOf(await repository.getDescendants(aliceId, top.id))).toEqual(
+			chain.slice(0, -1).map((tag) => tag.name)
+		);
+
+		const error = await repository
+			.addParent(aliceId, top.id, bottom.id)
+			.catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(TagCycleError);
+		const path = (error as TagCycleError).path;
+		expect(path).toHaveLength(chain.length + 1);
+		expect(path[0]?.id).toBe(top.id);
+		expect(path.at(-1)?.id).toBe(top.id);
+		expect(path[1]?.id).toBe(bottom.id);
+	});
+
+	it('expands tag ids to include every descendant once', async () => {
+		const { repository, aliceId, animal, cat, babyAnimals, kitten } = await setupDiamond();
+		const bobTag = await repository.createTag('bob', { name: 'bob tag' });
+
+		expect(await repository.expandTagIds(aliceId, [])).toEqual([]);
+		expect(await repository.expandTagIds(aliceId, [animal.id])).toEqual(
+			[animal.id, babyAnimals.id, cat.id, kitten.id].sort()
+		);
+		expect(await repository.expandTagIds(aliceId, [kitten.id])).toEqual([kitten.id]);
+		expect(await repository.expandTagIds(aliceId, [cat.id, babyAnimals.id, cat.id])).toEqual(
+			[cat.id, babyAnimals.id, kitten.id].sort()
+		);
+		expect(await repository.expandTagIds(aliceId, ['missing-tag'])).toEqual([]);
+		expect(await repository.expandTagIds(aliceId, [bobTag.id])).toEqual([]);
+	});
+
+	it('keeps sibling parents when deleting a middle tag', async () => {
+		const { db, repository, aliceId } = await setup();
+		const top = await repository.createTag(aliceId, { name: 'top' });
+		const middle = await repository.createTag(aliceId, { name: 'middle' });
+		const other = await repository.createTag(aliceId, { name: 'other' });
+		const bottom = await repository.createTag(aliceId, { name: 'bottom' });
+
+		await repository.addParent(aliceId, middle.id, top.id);
+		await repository.addParent(aliceId, bottom.id, middle.id);
+		await repository.addParent(aliceId, bottom.id, other.id);
+
+		expect(await repository.deleteTag(aliceId, middle.id)).toBe(true);
+		expect(await db.select().from(tagParents)).toEqual([
+			{ childId: bottom.id, parentId: other.id }
+		]);
+		expect(tagNamesOf(await repository.getParents(aliceId, bottom.id))).toEqual(['other']);
+		expect(tagNamesOf(await repository.getAncestors(aliceId, bottom.id))).toEqual(['other']);
+		expect(await repository.getChildren(aliceId, top.id)).toEqual([]);
+		expect(await repository.getDescendants(aliceId, top.id)).toEqual([]);
+		const remaining = await db.select().from(tags);
+		expect(remaining.map((tag) => tag.id).sort()).toEqual([top.id, other.id, bottom.id].sort());
+	});
+
+	it('serializes concurrent parent edits for an owner', async () => {
+		const { repository, aliceId } = await setup();
+		const cat = await repository.createTag(aliceId, { name: 'cat' });
+		const animal = await repository.createTag(aliceId, { name: 'animal' });
+
+		const results = await Promise.allSettled([
+			repository.addParent(aliceId, cat.id, animal.id),
+			repository.addParent(aliceId, animal.id, cat.id)
+		]);
+
+		expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+		expect(results.filter((result) => result.status === 'fulfilled')).toMatchObject([
+			{ value: true }
+		]);
+		const rejection = results.find(
+			(result): result is PromiseRejectedResult => result.status === 'rejected'
+		);
+		if (!rejection) throw new Error('Expected one parent edit to be rejected');
+		expect(rejection.reason).toBeInstanceOf(TagCycleError);
+		expect((rejection.reason as TagCycleError).path.map((tag) => tag.id)).toEqual(
+			expect.arrayContaining([cat.id, animal.id])
+		);
 	});
 });

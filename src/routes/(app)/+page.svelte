@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import ImageUploader from '#lib/components/ImageUploader.svelte';
 	import type { PageProps } from './$types';
 
@@ -20,6 +21,10 @@
 		<p class="eyebrow">Your library</p>
 		<h1>Good things, kept close.</h1>
 	</div>
+	<button class="new-note" type="button" onclick={() => goto(resolve('/(app)/notes/new'))}>
+		<span aria-hidden="true">+</span>
+		New note
+	</button>
 </div>
 
 <ImageUploader bind:this={uploader} onCreated={refreshLibrary} onDiscarded={refreshLibrary} />
@@ -123,6 +128,30 @@
 		font-weight: 600;
 		letter-spacing: -0.05em;
 		line-height: 0.98;
+	}
+
+	.new-note {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		flex: 0 0 auto;
+		min-height: 2.9rem;
+		padding: 0 1.15rem;
+		border: 0;
+		border-radius: 999px;
+		background: var(--pine);
+		color: var(--cream);
+		font-weight: 700;
+		white-space: nowrap;
+	}
+
+	.new-note:hover {
+		background: #24392f;
+	}
+
+	.new-note span {
+		font-size: 1.15rem;
+		line-height: 1;
 	}
 
 	.empty-cta {
@@ -360,6 +389,7 @@
 		.heading {
 			align-items: flex-start;
 			flex-direction: column;
+			gap: 1.25rem;
 		}
 
 		.empty {

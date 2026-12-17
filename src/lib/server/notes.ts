@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
+import type { NotePayload } from '../notes/types.ts';
 import type { Database } from './db/factory';
 import { items, notes, type Item, type Note } from './db/schema';
 
@@ -13,6 +14,16 @@ export interface NoteWithItem {
 export type NoteUpdateResult =
 	| { status: 'updated'; note: NoteWithItem }
 	| { status: 'conflict'; current: NoteWithItem };
+
+export function toNotePayload({ item, note }: NoteWithItem): NotePayload {
+	return {
+		id: item.id,
+		title: item.title,
+		bodyText: note.bodyText,
+		createdAt: item.createdAt.toISOString(),
+		updatedAt: item.updatedAt.toISOString()
+	};
+}
 
 export class NoteRepository {
 	constructor(private readonly db: Database) {}

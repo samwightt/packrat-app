@@ -48,5 +48,9 @@ export const variables = defineEnvVars({
 	},
 	RUSTFS_BUCKET: {
 		description: 'Bucket holding original saved files and generated previews.'
+	},
+	STORAGE_WEBHOOK_TOKEN: {
+		description:
+			'Bearer token RustFS sends with upload webhook notifications to /api/storage/events.'
 	}
 });

@@ -37,9 +37,19 @@ services:
       RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
       RUSTFS_OBS_LOGGER_LEVEL: info
       RUSTFS_OBS_LOG_DIRECTORY: /logs
+      # Apply the bucket rule with `vp run storage:notifications` once RustFS is healthy.
+      RUSTFS_NOTIFY_ENABLE: 'true'
+      RUSTFS_NOTIFY_WEBHOOK_ENABLE_PRIMARY: 'on'
+      RUSTFS_NOTIFY_WEBHOOK_ENDPOINT_PRIMARY: ${RUSTFS_NOTIFY_WEBHOOK_ENDPOINT:-http://host.docker.internal:5173/api/storage/events}
+      RUSTFS_NOTIFY_WEBHOOK_AUTH_TOKEN_PRIMARY: ${STORAGE_WEBHOOK_TOKEN:?Set STORAGE_WEBHOOK_TOKEN in .env}
+      RUSTFS_NOTIFY_WEBHOOK_QUEUE_DIR_PRIMARY: /var/lib/rustfs/notify-primary
+      RUSTFS_OUTBOUND_ALLOW_ORIGINS: ${RUSTFS_NOTIFY_ALLOW_ORIGIN:-http://host.docker.internal:5173}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     volumes:
       - rustfs-data:/data
       - rustfs-logs:/logs
+      - rustfs-notify:/var/lib/rustfs/notify-primary
     security_opt:
       - 'no-new-privileges:true'
     healthcheck:
@@ -56,9 +66,10 @@ services:
     volumes:
       - rustfs-data:/data
       - rustfs-logs:/logs
+      - rustfs-notify:/var/lib/rustfs/notify-primary
     command: >
       sh -ec '
-        chown -R 10001:10001 /data /logs
+        chown -R 10001:10001 /data /logs /var/lib/rustfs/notify-primary
       '
     restart: 'no'
 
@@ -84,3 +95,4 @@ volumes:
   postgres-data:
   rustfs-data:
   rustfs-logs:
+  rustfs-notify:

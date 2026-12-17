@@ -3,10 +3,11 @@ import * as v from 'valibot';
 import { db } from '#lib/server/db/index.ts';
 import { ImageUploadConflictError, ImageUploads } from '#lib/server/images.ts';
 import { Storage } from '#lib/server/storage.ts';
+import { resolveStorageConfig } from '#lib/server/storage-config.ts';
 import { imageUploadRequestSchema } from '#lib/validation/images.ts';
 import type { RequestHandler } from './$types';
 
-const uploads = new ImageUploads(db, new Storage());
+const uploads = new ImageUploads(db, new Storage(resolveStorageConfig()));
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!locals.user) {

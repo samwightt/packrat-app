@@ -2,13 +2,25 @@ import type { PGlite } from '@electric-sql/pglite';
 import type { PgBoss, SendOptions, WorkOptions } from 'pg-boss';
 
 export const JOB_NAMES = {
-	systemCheck: 'system.check'
+	systemCheck: 'system.check',
+	imageProcess: 'image.process',
+	imageCleanupPending: 'image.cleanup-pending'
 } as const;
+
+export const PENDING_IMAGE_CLEANUP_CRON = '0 * * * *';
 
 export interface JobDefinitions {
 	[JOB_NAMES.systemCheck]: {
 		data: { requestedAt: string };
 		output: { requestedAt: string; checkedAt: string };
+	};
+	[JOB_NAMES.imageProcess]: {
+		data: { itemId: string; ownerId: string };
+		output: { itemId: string };
+	};
+	[JOB_NAMES.imageCleanupPending]: {
+		data: Record<string, never>;
+		output: { deleted: number };
 	};
 }
 
@@ -17,6 +29,10 @@ export type JobName = keyof JobDefinitions;
 type QueueConnection =
 	| { connectionString: string; schema?: string }
 	| { pglite: PGlite; schema?: string };
+
+export interface WorkerHandlers {
+	cleanupPendingImages: () => Promise<{ deleted: number }>;
+}
 
 export async function createQueue(connection: QueueConnection): Promise<PgBoss> {
 	const { PgBoss, fromPglite } = await import('pg-boss');
@@ -43,6 +59,17 @@ export async function startQueue(connection: QueueConnection): Promise<PgBoss> {
 		retryDelay: 5,
 		retryBackoff: true
 	});
+	await boss.createQueue(JOB_NAMES.imageProcess, {
+		retryLimit: 3,
+		retryDelay: 5,
+		retryBackoff: true
+	});
+	await boss.createQueue(JOB_NAMES.imageCleanupPending, {
+		retryLimit: 3,
+		retryDelay: 5,
+		retryBackoff: true
+	});
+	await boss.schedule(JOB_NAMES.imageCleanupPending, PENDING_IMAGE_CLEANUP_CRON, {});
 	return boss;
 }
 
@@ -77,7 +104,15 @@ export function enqueueSystemCheck(
 	return sendJob(boss, JOB_NAMES.systemCheck, { requestedAt }, { singletonKey: 'system-check' });
 }
 
-export async function registerWorkers(boss: PgBoss): Promise<void> {
+export function enqueueImageProcess(
+	boss: PgBoss,
+	itemId: string,
+	ownerId: string
+): Promise<string> {
+	return sendJob(boss, JOB_NAMES.imageProcess, { itemId, ownerId }, { singletonKey: itemId });
+}
+
+export async function registerWorkers(boss: PgBoss, handlers: WorkerHandlers): Promise<void> {
 	await registerWorker(
 		boss,
 		JOB_NAMES.systemCheck,
@@ -86,5 +121,20 @@ export async function registerWorkers(boss: PgBoss): Promise<void> {
 			requestedAt,
 			checkedAt: new Date().toISOString()
 		})
+	);
+
+	// Image processing (#7) replaces this placeholder handler.
+	await registerWorker(
+		boss,
+		JOB_NAMES.imageProcess,
+		{ pollingIntervalSeconds: 0.5 },
+		async ({ itemId }) => ({ itemId })
+	);
+
+	await registerWorker(
+		boss,
+		JOB_NAMES.imageCleanupPending,
+		{ pollingIntervalSeconds: 0.5 },
+		async () => handlers.cleanupPendingImages()
 	);
 }

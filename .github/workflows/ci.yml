@@ -24,6 +24,7 @@ jobs:
       RUSTFS_ACCESS_KEY_ID: packrat
       RUSTFS_SECRET_ACCESS_KEY: ci-only-rustfs-secret
       RUSTFS_BUCKET: packrat
+      STORAGE_WEBHOOK_TOKEN: ci-only-storage-webhook-token
     steps:
       - uses: actions/checkout@v6
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28
@@ -45,6 +46,7 @@ jobs:
       RUSTFS_ACCESS_KEY_ID: packrat
       RUSTFS_SECRET_ACCESS_KEY: ci-only-rustfs-secret
       RUSTFS_BUCKET: packrat
+      STORAGE_WEBHOOK_TOKEN: ci-only-storage-webhook-token
     steps:
       - uses: actions/checkout@v6
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28

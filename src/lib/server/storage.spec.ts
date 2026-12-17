@@ -1,4 +1,9 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+	DeleteObjectCommand,
+	GetObjectCommand,
+	PutObjectCommand,
+	S3Client
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { Storage } from './storage';
@@ -79,9 +84,30 @@ describe('createDownloadUrl', () => {
 	});
 });
 
+describe('deleteObject', () => {
+	it('deletes the object by key', async () => {
+		const send = vi.spyOn(S3Client.prototype, 'send').mockResolvedValue({ $metadata: {} } as never);
+
+		try {
+			await storage.deleteObject('users/u1/images/i1/original');
+
+			expect(send).toHaveBeenCalledTimes(1);
+			const [command] = send.mock.calls[0]!;
+			expect(command).toBeInstanceOf(DeleteObjectCommand);
+			expect((command as DeleteObjectCommand).input).toEqual({
+				Bucket: 'packrat',
+				Key: 'users/u1/images/i1/original'
+			});
+		} finally {
+			send.mockRestore();
+		}
+	});
+});
+
 describe('Storage', () => {
-	it('rejects an empty object key', () => {
+	it('rejects an empty object key', async () => {
 		expect(() => storage.createUploadUrl('  ')).toThrow('A storage object key is required');
 		expect(() => storage.createDownloadUrl('')).toThrow('A storage object key is required');
+		await expect(storage.deleteObject('')).rejects.toThrow('A storage object key is required');
 	});
 });

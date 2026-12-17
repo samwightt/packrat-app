@@ -2,9 +2,10 @@ import { json } from '@sveltejs/kit';
 import { db } from '#lib/server/db/index.ts';
 import { ImageUploads } from '#lib/server/images.ts';
 import { Storage } from '#lib/server/storage.ts';
+import { resolveStorageConfig } from '#lib/server/storage-config.ts';
 import type { RequestHandler } from './$types';
 
-const uploads = new ImageUploads(db, new Storage());
+const uploads = new ImageUploads(db, new Storage(resolveStorageConfig()));
 
 export const POST: RequestHandler = async ({ locals, params }) => {
 	if (!locals.user) {

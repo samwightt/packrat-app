@@ -1,17 +1,11 @@
 import {
+	DeleteObjectCommand,
 	GetObjectCommand,
 	PutObjectCommand,
 	S3Client,
 	type S3ClientConfig
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import {
-	RUSTFS_ACCESS_KEY_ID,
-	RUSTFS_BUCKET,
-	RUSTFS_ENDPOINT,
-	RUSTFS_REGION,
-	RUSTFS_SECRET_ACCESS_KEY
-} from '$app/env/private';
 
 export interface StorageConfig {
 	endpoint: string;
@@ -32,21 +26,11 @@ function assertKey(key: string): string {
 	return key;
 }
 
-export function resolveStorageConfig(): StorageConfig {
-	return {
-		endpoint: RUSTFS_ENDPOINT,
-		region: RUSTFS_REGION,
-		accessKeyId: RUSTFS_ACCESS_KEY_ID,
-		secretAccessKey: RUSTFS_SECRET_ACCESS_KEY,
-		bucket: RUSTFS_BUCKET
-	};
-}
-
 export class Storage {
 	readonly bucket: string;
 	private readonly client: S3Client;
 
-	constructor(config: StorageConfig = resolveStorageConfig()) {
+	constructor(config: StorageConfig) {
 		this.bucket = config.bucket;
 		this.client = new S3Client({
 			endpoint: config.endpoint,
@@ -91,6 +75,15 @@ export class Storage {
 				Key: assertKey(key)
 			}),
 			{ expiresIn: options.expiresInSeconds ?? 300 }
+		);
+	}
+
+	async deleteObject(key: string): Promise<void> {
+		await this.client.send(
+			new DeleteObjectCommand({
+				Bucket: this.bucket,
+				Key: assertKey(key)
+			})
 		);
 	}
 }

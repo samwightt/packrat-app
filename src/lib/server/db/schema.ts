@@ -58,6 +58,16 @@ export type Image = typeof images.$inferSelect;
 export type NewImage = typeof images.$inferInsert;
 export type ImageStatus = Image['status'];
 
+export const notes = pgTable('notes', {
+	itemId: text('item_id')
+		.primaryKey()
+		.references(() => items.id, { onDelete: 'cascade' }),
+	bodyText: text('body_text').notNull().default('')
+});
+
+export type Note = typeof notes.$inferSelect;
+export type NewNote = typeof notes.$inferInsert;
+
 export const itemsRelations = relations(items, ({ one }) => ({
 	owner: one(user, {
 		fields: [items.ownerId],
@@ -66,12 +76,23 @@ export const itemsRelations = relations(items, ({ one }) => ({
 	image: one(images, {
 		fields: [items.id],
 		references: [images.itemId]
+	}),
+	note: one(notes, {
+		fields: [items.id],
+		references: [notes.itemId]
 	})
 }));
 
 export const imagesRelations = relations(images, ({ one }) => ({
 	item: one(items, {
 		fields: [images.itemId],
+		references: [items.id]
+	})
+}));
+
+export const notesRelations = relations(notes, ({ one }) => ({
+	item: one(items, {
+		fields: [notes.itemId],
 		references: [items.id]
 	})
 }));

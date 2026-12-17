@@ -6,6 +6,7 @@ import {
 	integer,
 	pgEnum,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique,
@@ -88,6 +89,26 @@ export const tags = pgTable(
 
 export type Tag = typeof tags.$inferSelect;
 export type NewTag = typeof tags.$inferInsert;
+
+// Parent links form a DAG; helpers in tags.ts enforce that no edge creates a cycle.
+export const tagParents = pgTable(
+	'tag_parents',
+	{
+		childId: text('child_id')
+			.notNull()
+			.references(() => tags.id, { onDelete: 'cascade' }),
+		parentId: text('parent_id')
+			.notNull()
+			.references(() => tags.id, { onDelete: 'cascade' })
+	},
+	(table) => [
+		primaryKey({ columns: [table.childId, table.parentId] }),
+		index('tag_parents_parent_id_idx').on(table.parentId)
+	]
+);
+
+export type TagParent = typeof tagParents.$inferSelect;
+export type NewTagParent = typeof tagParents.$inferInsert;
 
 export const tagAliases = pgTable(
 	'tag_aliases',

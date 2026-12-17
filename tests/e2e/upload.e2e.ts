@@ -92,7 +92,7 @@ test('uploads several images with progress, a retry, and pending placeholders', 
 	const brokenCard = library.getByRole('listitem').filter({ hasText: 'broken.png' });
 	await expect(brokenCard.getByRole('heading', { name: 'broken.png' })).toBeVisible();
 	await brokenUpload
-		.getByRole('button', { name: 'Remove broken.png from the upload list' })
+		.getByRole('button', { name: 'Remove broken.png and discard its pending item' })
 		.click();
 	await expect(brokenUpload).toHaveCount(0);
 	await expect(brokenCard).toHaveCount(0);

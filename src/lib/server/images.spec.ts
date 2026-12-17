@@ -155,6 +155,9 @@ describe('image uploads', () => {
 		});
 
 		expect(await uploads.refreshUpload(bobId, created.item.id)).toBeNull();
+		await db.update(items).set({ deletedAt: new Date('2026-01-01T00:00:00.000Z') });
+		expect(await uploads.refreshUpload(aliceId, created.item.id)).toBeNull();
+		await db.update(items).set({ deletedAt: null });
 		await db.update(images).set({ status: 'ready' });
 		expect(await uploads.refreshUpload(aliceId, created.item.id)).toBeNull();
 	});
@@ -247,6 +250,23 @@ describe('image uploads', () => {
 		expect(created.item.title).toBe('harbour.png');
 		expect(await db.select().from(items)).toHaveLength(1);
 	});
+
+	it('reports a clear conflict when retrying an upload whose item was removed', async () => {
+		const { db, uploads, aliceId } = await setup();
+		const input = {
+			filename: 'harbour.png',
+			contentType: 'image/png',
+			byteSize: 1024,
+			uploadKey: '11111111-1111-4111-8111-111111111111'
+		};
+		await uploads.create(aliceId, input);
+		await db.update(items).set({ deletedAt: new Date('2026-01-01T00:00:00.000Z') });
+
+		await expect(uploads.create(aliceId, input)).rejects.toThrow(
+			'That upload was removed. Add the file again.'
+		);
+		expect(await db.select().from(items)).toHaveLength(1);
+	});
 });
 
 describe('discardPending', () => {
@@ -279,6 +299,25 @@ describe('discardPending', () => {
 		expect(await uploads.discardPending(aliceId, 'missing')).toBe(false);
 		expect(await db.select().from(items)).toHaveLength(1);
 		expect(await db.select().from(images)).toHaveLength(1);
+	});
+
+	it('keeps an upload that is already processing', async () => {
+		const { db, uploads, aliceId } = await setup();
+		const created = await uploads.create(aliceId, input);
+		await db.update(images).set({ status: 'processing' });
+
+		expect(await uploads.discardPending(aliceId, created.item.id)).toBe(false);
+		expect(await db.select().from(items)).toHaveLength(1);
+		expect(await db.select().from(images)).toHaveLength(1);
+	});
+
+	it('keeps a soft-deleted upload', async () => {
+		const { db, uploads, aliceId } = await setup();
+		const created = await uploads.create(aliceId, input);
+		await db.update(items).set({ deletedAt: new Date('2026-01-01T00:00:00.000Z') });
+
+		expect(await uploads.discardPending(aliceId, created.item.id)).toBe(false);
+		expect(await db.select().from(items)).toHaveLength(1);
 	});
 });
 

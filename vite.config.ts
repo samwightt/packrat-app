@@ -31,9 +31,6 @@ export default defineConfig({
 		}
 	},
 	test: {
-		// PGlite tests build and migrate a database template on first use, which can exceed the
-		// 5s default when files run in parallel on CI.
-		testTimeout: 30_000,
 		expect: { requireAssertions: true },
 		projects: [
 			{
@@ -54,7 +51,10 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}'],
+					// PGlite tests build and migrate a database template on first use, which can
+					// exceed the default timeout when files run in parallel on CI.
+					testTimeout: 30_000
 				}
 			}
 		]

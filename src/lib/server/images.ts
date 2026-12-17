@@ -92,7 +92,12 @@ export class ImageUploads {
 			.from(images)
 			.innerJoin(items, eq(items.id, images.itemId))
 			.where(
-				and(eq(images.itemId, itemId), eq(items.ownerId, ownerId), eq(images.status, 'pending'))
+				and(
+					eq(images.itemId, itemId),
+					eq(items.ownerId, ownerId),
+					eq(images.status, 'pending'),
+					isNull(items.deletedAt)
+				)
 			)
 			.limit(1);
 
@@ -103,17 +108,23 @@ export class ImageUploads {
 
 	/** Deletes a still-pending upload (and its item) that the user removed before finishing. */
 	async discardPending(ownerId: string, itemId: string): Promise<boolean> {
-		const [row] = await this.db
-			.select({ status: images.status })
+		// Re-check the pending status inside the delete so a concurrent status change cannot
+		// let a dismiss remove an item that is already being processed.
+		const pendingImage = this.db
+			.select({ itemId: images.itemId })
 			.from(images)
-			.innerJoin(items, eq(items.id, images.itemId))
-			.where(and(eq(images.itemId, itemId), eq(items.ownerId, ownerId), isNull(items.deletedAt)))
-			.limit(1);
-		if (!row || row.status !== 'pending') return false;
+			.where(and(eq(images.itemId, itemId), eq(images.status, 'pending')));
 
 		const deleted = await this.db
 			.delete(items)
-			.where(and(eq(items.id, itemId), eq(items.ownerId, ownerId)))
+			.where(
+				and(
+					eq(items.id, itemId),
+					eq(items.ownerId, ownerId),
+					isNull(items.deletedAt),
+					inArray(items.id, pendingImage)
+				)
+			)
 			.returning({ id: items.id });
 
 		return deleted.length > 0;
@@ -127,9 +138,7 @@ export class ImageUploads {
 			.select({ item: items, image: images })
 			.from(images)
 			.innerJoin(items, eq(items.id, images.itemId))
-			.where(
-				and(eq(images.uploadKey, uploadKey), eq(items.ownerId, ownerId), isNull(items.deletedAt))
-			)
+			.where(and(eq(images.uploadKey, uploadKey), eq(items.ownerId, ownerId)))
 			.limit(1);
 
 		return row ?? null;
@@ -139,6 +148,9 @@ export class ImageUploads {
 		item: Item;
 		image: Image;
 	}): Promise<PendingImageUpload> {
+		if (existing.item.deletedAt !== null) {
+			throw new ImageUploadConflictError('That upload was removed. Add the file again.');
+		}
 		if (existing.image.status !== 'pending') {
 			throw new ImageUploadConflictError('That upload has already been processed.');
 		}

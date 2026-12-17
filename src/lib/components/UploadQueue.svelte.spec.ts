@@ -77,6 +77,42 @@ describe('UploadQueue', () => {
 		expect(onDismiss).toHaveBeenCalledExactlyOnceWith('a');
 	});
 
+	it('says a failed upload with an item will discard the pending item', async () => {
+		const onDismiss = vi.fn();
+		render(UploadQueue, {
+			entries: [
+				entry({
+					key: 'a',
+					status: 'error',
+					error: 'Storage answered with 500.',
+					retryable: true,
+					itemId: 'item-1'
+				}),
+				entry({
+					key: 'b',
+					filename: 'done.png',
+					status: 'uploaded',
+					progress: 100,
+					itemId: 'item-2'
+				})
+			],
+			onRetry: vi.fn(),
+			onDismiss
+		});
+
+		expect(
+			screen.getByRole('button', { name: 'Remove harbour.png and discard its pending item' })
+		).toBeTruthy();
+		expect(
+			screen.getByRole('button', { name: 'Remove done.png from the upload list' })
+		).toBeTruthy();
+
+		await fireEvent.click(
+			screen.getByRole('button', { name: 'Remove harbour.png and discard its pending item' })
+		);
+		expect(onDismiss).toHaveBeenCalledExactlyOnceWith('a');
+	});
+
 	it('hides Retry when the failure cannot be retried', () => {
 		render(UploadQueue, {
 			entries: [

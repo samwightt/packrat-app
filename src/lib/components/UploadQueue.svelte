@@ -8,6 +8,12 @@
 	}
 
 	let { entries, onRetry, onDismiss }: Props = $props();
+
+	function removeLabel(entry: UploadEntry): string {
+		return entry.status === 'error' && entry.itemId
+			? `Remove ${entry.filename} and discard its pending item`
+			: `Remove ${entry.filename} from the upload list`;
+	}
 </script>
 
 {#if entries.length > 0}
@@ -38,7 +44,7 @@
 						class="action"
 						type="button"
 						onclick={() => onDismiss(entry.key)}
-						aria-label={`Remove ${entry.filename} from the upload list`}
+						aria-label={removeLabel(entry)}
 					>
 						Remove
 					</button>

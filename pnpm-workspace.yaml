@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  msw: false
 engineStrict: true
 minimumReleaseAgeExclude:
   - '@voidzero-dev/vite-plus-core@8.4.4000'

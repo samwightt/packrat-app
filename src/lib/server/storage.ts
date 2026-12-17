@@ -23,6 +23,7 @@ export interface StorageConfig {
 
 interface SignedUrlOptions {
 	contentType?: string;
+	contentLength?: number;
 	expiresInSeconds?: number;
 }
 
@@ -61,14 +62,24 @@ export class Storage {
 	}
 
 	createUploadUrl(key: string, options: SignedUrlOptions = {}) {
+		const signedHeaders = new Set<string>();
+		if (options.contentType !== undefined) signedHeaders.add('content-type');
+		if (options.contentLength !== undefined) signedHeaders.add('content-length');
+
 		return getSignedUrl(
 			this.client,
 			new PutObjectCommand({
 				Bucket: this.bucket,
 				Key: assertKey(key),
-				ContentType: options.contentType
+				ContentType: options.contentType,
+				ContentLength: options.contentLength
 			}),
-			{ expiresIn: options.expiresInSeconds ?? 300 }
+			{
+				expiresIn: options.expiresInSeconds ?? 300,
+				// Anything signed here must match byte-for-byte when the uploader sends the body,
+				// so RustFS rejects a file whose type or size differs from the validated request.
+				signableHeaders: signedHeaders
+			}
 		);
 	}
 

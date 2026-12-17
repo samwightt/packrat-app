@@ -1,5 +1,5 @@
-import { relations } from 'drizzle-orm';
-import { index, pgEnum, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { relations, sql } from 'drizzle-orm';
+import { check, index, integer, pgEnum, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema';
 
 export * from './auth.schema';
@@ -34,9 +34,44 @@ export type Item = typeof items.$inferSelect;
 export type NewItem = typeof items.$inferInsert;
 export type ItemKind = Item['kind'];
 
+export const imageStatus = pgEnum('image_status', ['pending', 'processing', 'ready', 'failed']);
+
+export const images = pgTable(
+	'images',
+	{
+		itemId: text('item_id')
+			.primaryKey()
+			.references(() => items.id, { onDelete: 'cascade' }),
+		originalKey: text('original_key').notNull(),
+		originalFilename: text('original_filename').notNull(),
+		contentType: text('content_type').notNull(),
+		byteSize: integer('byte_size').notNull(),
+		// Client-generated key so a retried create reuses the pending row instead of duplicating it.
+		uploadKey: text('upload_key').notNull().unique(),
+		status: imageStatus('status').notNull().default('pending'),
+		error: text('error')
+	},
+	(table) => [check('images_byte_size_positive', sql`${table.byteSize} > 0`)]
+);
+
+export type Image = typeof images.$inferSelect;
+export type NewImage = typeof images.$inferInsert;
+export type ImageStatus = Image['status'];
+
 export const itemsRelations = relations(items, ({ one }) => ({
 	owner: one(user, {
 		fields: [items.ownerId],
 		references: [user.id]
+	}),
+	image: one(images, {
+		fields: [items.id],
+		references: [images.itemId]
+	})
+}));
+
+export const imagesRelations = relations(images, ({ one }) => ({
+	item: one(items, {
+		fields: [images.itemId],
+		references: [items.id]
 	})
 }));

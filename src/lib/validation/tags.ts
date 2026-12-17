@@ -29,3 +29,24 @@ export function slugifyTagName(name: string): string {
 
 	return slug || 'tag';
 }
+
+export const TAG_DESCRIPTION_MAX_LENGTH = 1000;
+
+export const tagDescriptionSchema = v.pipe(
+	v.string('Enter a description.'),
+	v.transform((value) => value.trim()),
+	v.maxLength(
+		TAG_DESCRIPTION_MAX_LENGTH,
+		`Keep the description under ${TAG_DESCRIPTION_MAX_LENGTH} characters.`
+	),
+	v.transform((value) => (value.length > 0 ? value : null))
+);
+
+export const tagSearchQuerySchema = v.object({
+	q: v.optional(
+		v.pipe(
+			v.string('The search term must be a string.'),
+			v.maxLength(200, 'Keep the search term under 200 characters.')
+		)
+	)
+});

@@ -1,6 +1,12 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vite-plus/test';
-import { normalizeTagName, slugifyTagName, tagNameSchema } from './tags';
+import {
+	normalizeTagName,
+	slugifyTagName,
+	tagDescriptionSchema,
+	tagNameSchema,
+	tagSearchQuerySchema
+} from './tags';
 
 describe('normalizeTagName', () => {
 	it('keeps the typed case and internal spacing in the display name', () => {
@@ -53,5 +59,28 @@ describe('slugifyTagName', () => {
 
 	it('falls back to a placeholder when no ASCII characters remain', () => {
 		expect(slugifyTagName('日本語')).toBe('tag');
+	});
+});
+
+describe('tagDescriptionSchema', () => {
+	it('trims a plain-text description and treats blank text as no description', () => {
+		expect(v.parse(tagDescriptionSchema, '  Visits to family  ')).toBe('Visits to family');
+		expect(v.parse(tagDescriptionSchema, '   ')).toBeNull();
+		expect(v.parse(tagDescriptionSchema, '')).toBeNull();
+	});
+
+	it('rejects descriptions longer than the limit', () => {
+		const result = v.safeParse(tagDescriptionSchema, 'a'.repeat(1001));
+		expect(result.success).toBe(false);
+		if (!result.success)
+			expect(result.issues[0]?.message).toBe('Keep the description under 1000 characters.');
+	});
+});
+
+describe('tagSearchQuerySchema', () => {
+	it('accepts an omitted search term and rejects an overlong one', () => {
+		expect(v.parse(tagSearchQuerySchema, {})).toEqual({});
+		expect(v.parse(tagSearchQuerySchema, { q: 'cats' })).toEqual({ q: 'cats' });
+		expect(v.safeParse(tagSearchQuerySchema, { q: 'a'.repeat(201) }).success).toBe(false);
 	});
 });

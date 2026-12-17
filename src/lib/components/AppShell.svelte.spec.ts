@@ -22,12 +22,25 @@ describe('AppShell', () => {
 		expect(library?.textContent).toBe('Library');
 		expect(library?.getAttribute('href')).toBe('/');
 		expect(library?.getAttribute('aria-current')).toBe('page');
+		const tags = nav.querySelectorAll('a')[1];
+		expect(tags?.textContent?.trim()).toBe('Tags');
+		expect(tags?.getAttribute('href')).toBe('/tags');
+		expect(tags?.getAttribute('aria-current')).toBeNull();
 		expect(screen.getByText('Library content')).toBeTruthy();
 	});
 
 	it('only marks Library active on the library route', () => {
 		render(AppShell, { user, currentPath: '/trash', children });
 
+		const library = screen.getByRole('link', { name: 'Library' });
+		expect(library.getAttribute('aria-current')).toBeNull();
+	});
+
+	it('marks Tags active on tag management routes', () => {
+		render(AppShell, { user, currentPath: '/tags/cats', children });
+
+		const tags = screen.getByRole('link', { name: 'Tags' });
+		expect(tags.getAttribute('aria-current')).toBe('page');
 		const library = screen.getByRole('link', { name: 'Library' });
 		expect(library.getAttribute('aria-current')).toBeNull();
 	});

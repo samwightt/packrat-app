@@ -19,7 +19,10 @@
 		children: Snippet;
 	} = $props();
 
-	const navItems: NavItem[] = [{ label: 'Library', path: '/', href: resolve('/(app)') }];
+	const navItems: NavItem[] = [
+		{ label: 'Library', path: '/', href: resolve('/(app)') },
+		{ label: 'Tags', path: '/tags', href: resolve('/(app)/tags') }
+	];
 
 	let initial = $derived(user.name.trim().charAt(0).toUpperCase() || 'P');
 

@@ -24,7 +24,7 @@ export class TagNameConflictError extends Error {
 
 	constructor(
 		readonly attemptedName: string,
-		readonly conflictingTag: { id: string; name: string }
+		readonly conflictingTag: { id: string; name: string; slug: string }
 	) {
 		super(`The name "${attemptedName}" is already used by the tag "${conflictingTag.name}".`);
 		this.name = 'TagNameConflictError';
@@ -68,6 +68,7 @@ export interface TagNameMatch {
 interface NameConflict {
 	id: string;
 	name: string;
+	slug: string;
 	isPrimary: boolean;
 }
 
@@ -170,7 +171,7 @@ async function findNameConflict(
 	normalizedName: string
 ): Promise<NameConflict | null> {
 	const [row] = await db
-		.select({ id: tags.id, name: tags.name, isPrimary: tagNames.isPrimary })
+		.select({ id: tags.id, name: tags.name, slug: tags.slug, isPrimary: tagNames.isPrimary })
 		.from(tagNames)
 		.innerJoin(tags, eq(tags.id, tagNames.tagId))
 		.where(and(eq(tagNames.ownerId, ownerId), eq(tagNames.normalizedName, normalizedName)))
@@ -330,6 +331,61 @@ export class TagRepository {
 			.returning();
 
 		return updated ?? null;
+	}
+
+	async listTagsWithAliases(ownerId: string): Promise<Array<Tag & { aliases: TagAlias[] }>> {
+		const tagRows = await this.db
+			.select()
+			.from(tags)
+			.where(eq(tags.ownerId, ownerId))
+			.orderBy(sql`lower(${tags.name})`, asc(tags.name), asc(tags.id));
+
+		if (tagRows.length === 0) return [];
+
+		const aliasRows = await this.db
+			.select({
+				id: tagAliases.id,
+				tagId: tagAliases.tagId,
+				name: tagAliases.name
+			})
+			.from(tagAliases)
+			.innerJoin(tags, eq(tags.id, tagAliases.tagId))
+			.where(eq(tags.ownerId, ownerId))
+			.orderBy(sql`lower(${tagAliases.name})`, asc(tagAliases.name), asc(tagAliases.id));
+
+		const aliasesByTag = new Map<string, TagAlias[]>();
+		for (const alias of aliasRows) {
+			const aliases = aliasesByTag.get(alias.tagId) ?? [];
+			aliases.push(alias);
+			aliasesByTag.set(alias.tagId, aliases);
+		}
+
+		return tagRows.map((tag) => ({ ...tag, aliases: aliasesByTag.get(tag.id) ?? [] }));
+	}
+
+	async getTagBySlug(ownerId: string, slug: string): Promise<Tag | null> {
+		const [tag] = await this.db
+			.select()
+			.from(tags)
+			.where(and(eq(tags.ownerId, ownerId), eq(tags.slug, slug)))
+			.limit(1);
+
+		return tag ?? null;
+	}
+
+	async getAliases(ownerId: string, tagId: string): Promise<TagAlias[]> {
+		const rows = await this.db
+			.select({
+				id: tagAliases.id,
+				tagId: tagAliases.tagId,
+				name: tagAliases.name
+			})
+			.from(tagAliases)
+			.innerJoin(tags, eq(tags.id, tagAliases.tagId))
+			.where(and(eq(tagAliases.tagId, tagId), eq(tags.ownerId, ownerId)))
+			.orderBy(sql`lower(${tagAliases.name})`, asc(tagAliases.name), asc(tagAliases.id));
+
+		return rows;
 	}
 
 	async deleteTag(ownerId: string, tagId: string): Promise<boolean> {

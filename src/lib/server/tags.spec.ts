@@ -357,6 +357,55 @@ describe('tag repository', () => {
 		);
 	});
 
+	it('lists a user tags alphabetically with their aliases and isolates owners', async () => {
+		const { repository, aliceId, bobId } = await setup();
+		await repository.createTag(aliceId, { name: 'zebra' });
+		const apple = await repository.createTag(aliceId, { name: 'Apple', description: 'Fruit' });
+		const mango = await repository.createTag(aliceId, { name: 'mango' });
+		await repository.addAlias(aliceId, mango.id, 'Alphonse');
+		await repository.addAlias(aliceId, mango.id, 'stone fruit');
+		await repository.addAlias(aliceId, apple.id, 'malus');
+		await repository.createTag(bobId, { name: 'Bob tag' });
+
+		const listed = await repository.listTagsWithAliases(aliceId);
+		expect(listed.map((tag) => tag.name)).toEqual(['Apple', 'mango', 'zebra']);
+		expect(listed[0]).toMatchObject({ id: apple.id, description: 'Fruit' });
+		expect(listed[0]?.aliases.map((alias) => alias.name)).toEqual(['malus']);
+		expect(listed[1]?.aliases.map((alias) => alias.name)).toEqual(['Alphonse', 'stone fruit']);
+		expect(listed[2]?.aliases).toEqual([]);
+		expect(listed.every((tag) => tag.ownerId === aliceId)).toBe(true);
+		expect((await repository.listTagsWithAliases(bobId)).map((tag) => tag.name)).toEqual([
+			'Bob tag'
+		]);
+	});
+
+	it('finds tags by slug and lists aliases only within the owner', async () => {
+		const { repository, aliceId, bobId } = await setup();
+		const cats = await repository.createTag(aliceId, { name: 'Cats' });
+		const alias = await repository.addAlias(aliceId, cats.id, 'Kittens');
+		if (!alias) throw new Error('Expected an alias');
+		const bobCats = await repository.createTag(bobId, { name: 'Cats' });
+
+		expect(await repository.getTagBySlug(aliceId, 'cats')).toMatchObject({ id: cats.id });
+		expect(await repository.getTagBySlug(bobId, 'cats')).toMatchObject({ id: bobCats.id });
+		expect(await repository.getTagBySlug(aliceId, 'missing')).toBeNull();
+		expect(await repository.getTagBySlug(bobId, 'kittens')).toBeNull();
+
+		expect(await repository.getAliases(aliceId, cats.id)).toEqual([
+			{ id: alias.id, tagId: cats.id, name: 'Kittens' }
+		]);
+		expect(await repository.getAliases(bobId, cats.id)).toEqual([]);
+	});
+
+	it('includes the conflicting tag slug so the UI can link to it', async () => {
+		const { repository, aliceId } = await setup();
+		const cats = await repository.createTag(aliceId, { name: 'Cats' });
+
+		await expect(repository.createTag(aliceId, { name: 'cats' })).rejects.toMatchObject({
+			conflictingTag: { id: cats.id, name: 'Cats', slug: 'cats' }
+		});
+	});
+
 	it('round-trips rows built with fishery factories', async () => {
 		const { db, aliceId } = await setup();
 		const tag = testTagFactory.build({ ownerId: aliceId });
